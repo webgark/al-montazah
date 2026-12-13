@@ -102,6 +102,15 @@ function signe(op, walletId) {
   if (op.kind === "transfert") return walletId ? (op.to_wallet_id === walletId ? a : -a) : 0;
   return -a;
 }
+const estExclu = (id) => etat.pfExclus?.has(Number(id));
+const totalVisible = () => etat.soldes.filter((w) => !estExclu(w.id)).reduce((s, w) => s + Number(w.balance), 0);
+async function basculerExclu(id) {
+  id = Number(id);
+  etat.pfExclus ??= new Set();
+  etat.pfExclus.has(id) ? etat.pfExclus.delete(id) : etat.pfExclus.add(id);
+  const { error } = await sb.from("preferences").upsert({ user_id: etat.moi.user_id, pf_exclus: [...etat.pfExclus], updated_at: new Date().toISOString() });
+  if (error) toast(erreur(error));
+}
 const concerne = (op, wid) => !wid || op.wallet_id === wid || op.to_wallet_id === wid;
 
 // ============ Authentification ============
@@ -208,6 +217,8 @@ async function charger() {
       chargerTout("transaction_photos", "id,transaction_id,path", null),
     ]);
     for (const r of [pf, soldes, cats, membres]) if (r.error) throw r.error;
+    const pref = await sb.from("preferences").select("pf_exclus").eq("user_id", etat.moi.user_id).maybeSingle();
+    etat.pfExclus = new Set((pref.data?.pf_exclus || []).map(Number));
     etat.portefeuilles = pf.data;
     etat.soldes = soldes.data;
     etat.categories = cats.data;
@@ -325,7 +336,7 @@ function vueAccueil() {
   const sortiesDepuis = (de, a = null) => ops.filter((o) => estSortie(o) && (!wid || o.wallet_id === wid))
     .filter((o) => { const d = new Date(o.occurred_at); return d >= de && (!a || d < a); })
     .reduce((s, o) => s + Number(o.amount), 0);
-  const solde = wid ? Number(etat.soldes.find((s) => s.id === wid)?.balance || 0) : etat.soldes.reduce((s, w) => s + Number(w.balance), 0);
+  const solde = wid ? Number(etat.soldes.find((s) => s.id === wid)?.balance || 0) : totalVisible();
   const entreesMois = ops.filter((o) => new Date(o.occurred_at) >= mois).reduce((s, o) => s + (wid ? Math.max(0, signe(o, wid)) : o.kind === "entree" ? Number(o.amount) : 0), 0);
 
   const parCat = {};
@@ -457,22 +468,28 @@ function vueStats() {
 // ============ Vue : Portefeuilles ============
 function vuePortefeuilles() {
   const solde = (id) => Number(etat.soldes.find((s) => s.id === id)?.balance || 0);
-  const total = etat.soldes.reduce((s, w) => s + Number(w.balance), 0);
+  const total = totalVisible();
+  const nbExclus = etat.portefeuilles.filter((w) => estExclu(w.id)).length;
   const mois = debutMois(new Date());
   const liste = [...etat.portefeuilles].sort((a, b) => (b.id === etat.moi.wallet_id) - (a.id === etat.moi.wallet_id) || (b.is_active - a.is_active) || solde(b.id) - solde(a.id));
   $("#vue").innerHTML = `
-    <div class="total-pf"><div class="lib">Solde total</div><div class="val num">${nf.format(total)} <small style="font-size:1rem;color:var(--doux)">${DEVISE}</small></div></div>
+    <div class="total-pf"><div class="lib">Solde total</div><div class="val num">${nf.format(total)} <small style="font-size:1rem;color:var(--doux)">${DEVISE}</small></div>
+      ${nbExclus ? `<div class="aide">${nbExclus} portefeuille${nbExclus > 1 ? "s" : ""} non compté${nbExclus > 1 ? "s" : ""} dans le total</div>` : ""}</div>
     <div class="pf-grille">
       ${liste.map((w) => {
         const depMois = etat.operations.filter((o) => estSortie(o) && o.wallet_id === w.id && new Date(o.occurred_at) >= mois).reduce((t, o) => t + Number(o.amount), 0);
         const membres = etat.membres.filter((m) => m.wallet_id === w.id).map((m) => m.display_name || identifiant(m).split("@")[0]);
-        return `<button class="pf-carte ${w.is_active ? "" : "inactif"}" type="button" data-pf="${w.id}" style="background:${GRADIENTS[w.id % GRADIENTS.length]}">
+        const exclu = estExclu(w.id);
+        return `<div class="pf-carte ${w.is_active ? "" : "inactif"} ${exclu ? "exclu" : ""}" style="background:${GRADIENTS[w.id % GRADIENTS.length]}">
+          <button class="pf-oeil" type="button" data-oeil="${w.id}" aria-pressed="${exclu}" aria-label="${exclu ? "Compter" : "Ne pas compter"} ${esc(w.name)} dans le total" title="${exclu ? "Compter dans le total" : "Ne pas compter dans le total"}">${icone(exclu ? "i-oeil-barre" : "i-oeil")}</button>
+          <button class="pf-lien" type="button" data-pf="${w.id}">
           <div class="pf-haut"><span class="av">${esc(initiales(w.name))}</span><strong>${esc(w.name)}</strong>${w.id === etat.moi.wallet_id ? '<span class="badge">Le mien</span>' : !w.is_active ? '<span class="badge">Inactif</span>' : ""}</div>
-          <div><div class="pf-solde num">${nf.format(solde(w.id))}<small>${DEVISE}</small></div><div style="font-size:.8rem;opacity:.85">Solde disponible</div></div>
+          <div><div class="pf-solde num"><span class="pf-montant">${nf.format(solde(w.id))}</span><small>${DEVISE}</small></div><div style="font-size:.8rem;opacity:.85">${exclu ? "Non compté dans le total" : "Solde disponible"}</div></div>
           <div class="pf-bas"><span>Ce mois : −${court(depMois)}</span><span>${membres.length ? esc(membres.join(", ")) : "Aucun membre"}</span></div>
-        </button>`;
+        </button></div>`;
       }).join("")}
     </div>`;
+  $$("[data-oeil]").forEach((b) => b.addEventListener("click", async () => { await basculerExclu(b.dataset.oeil); vuePortefeuilles(); }));
   $$("[data-pf]").forEach((b) => b.addEventListener("click", () => {
     etat.filtres = { ...filtresVides(), wallet: b.dataset.pf };
     etat.rechercheLimite = 60;

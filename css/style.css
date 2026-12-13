@@ -332,3 +332,13 @@ dialog{color:var(--texte)}
 .pilule-pleine{background:var(--primaire);border-color:var(--primaire);color:#fff}
 .pilule:disabled{opacity:.5;cursor:default}
 @media (prefers-reduced-motion:reduce){.cat-chev{transition:none}}
+
+/* ===== Portefeuille non compté dans le total ===== */
+.pf-carte{padding:0;cursor:default}
+.pf-lien{flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:.6rem;padding:1.1rem 1.2rem;min-height:168px;border:none;background:none;color:inherit;text-align:left;cursor:pointer;font:inherit;border-radius:inherit}
+.pf-lien:focus-visible{outline:3px solid #fff;outline-offset:-4px}
+.pf-oeil{position:absolute;right:.6rem;bottom:.6rem;z-index:2;width:44px;height:44px;display:grid;place-items:center;border:none;border-radius:12px;background:rgba(255,255,255,.16);color:#fff;cursor:pointer}
+.pf-oeil:hover{background:rgba(255,255,255,.28)}
+.pf-oeil:focus-visible{outline:3px solid #fff}
+.pf-carte .pf-bas{padding-right:3.2rem}
+.pf-carte.exclu .pf-montant{text-decoration:line-through;text-decoration-thickness:3px;opacity:.85}
