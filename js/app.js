@@ -591,39 +591,142 @@ function voirCategorie(main, sous = "", du = "", au = "", wallet = "") {
 }
 const isoJour = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+const PERIODES_CAT = { tout: "Tout", annee: "Cette année", mois: "Ce mois" };
+function bornesPeriode(p) {
+  const n = new Date();
+  if (p === "mois") return [isoJour(new Date(n.getFullYear(), n.getMonth(), 1)), isoJour(new Date(n.getFullYear(), n.getMonth() + 1, 0))];
+  if (p === "annee") return [`${n.getFullYear()}-01-01`, `${n.getFullYear()}-12-31`];
+  return ["", ""];
+}
+const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : 0);
+const somme = (l) => l.reduce((s, o) => s + Number(o.amount), 0);
+
 function vueCategories() {
-  const deps = etat.operations.filter((o) => o.kind === "depense");
+  etat.catPeriode ??= "tout";
+  etat.catOuvertes ??= new Set();
+  const [du, au] = bornesPeriode(etat.catPeriode);
+  const deps = etat.operations.filter((o) => o.kind === "depense" && (!du || isoJour(new Date(o.occurred_at)) >= du) && (!au || isoJour(new Date(o.occurred_at)) <= au));
+  const total = somme(deps);
+  const q = (etat.catRecherche || "").trim().toLowerCase();
+  const blocs = principalesDepense().map((m) => {
+    const liste = deps.filter((o) => o.main_category === m);
+    const noms = [...new Set([...etat.categories.filter((c) => c.main === m).map((c) => c.name), ...sousDe(m)])];
+    const sous = noms.map((s) => { const l = liste.filter((o) => o.category === s); return { nom: s, n: l.length, t: somme(l) }; })
+      .sort((a, b) => b.t - a.t || a.nom.localeCompare(b.nom, "fr"));
+    return { m, n: liste.length, t: somme(liste), sous };
+  })
+    .map((b) => (q && !b.m.toLowerCase().includes(q) ? { ...b, sous: b.sous.filter((s) => s.nom.toLowerCase().includes(q)) } : b))
+    .filter((b) => !q || b.m.toLowerCase().includes(q) || b.sous.length)
+    .sort((a, b) => b.t - a.t || a.m.localeCompare(b.m, "fr"));
+  const admin = estAdmin();
+  const periodeAttr = du ? `data-du="${du}" data-au="${au}"` : "";
   $("#vue").innerHTML = `
-    <section class="carte">
-      ${principalesDepense().map((m) => {
-        const sous = [...new Set(etat.categories.filter((c) => c.main === m).map((c) => c.name))];
-        const liste = deps.filter((o) => o.main_category === m);
-        return `<details class="cat-ligne" style="display:block">
-          <summary style="display:flex;align-items:center;gap:.8rem;cursor:pointer;list-style:none;min-height:48px">${pastille(styleMain(m))}
-            <span style="flex:1"><strong>${esc(m)}</strong><span class="aide" style="display:block">${sous.length} sous-catégorie${sous.length > 1 ? "s" : ""} · ${liste.length} opérations</span></span>
-            <span class="num" style="font-weight:800">${court(liste.reduce((s, o) => s + Number(o.amount), 0))}</span></summary>
-          <div style="display:flex;flex-wrap:wrap;gap:.4rem;padding:.6rem 0 .3rem 3.6rem">
-            <button class="pilule" type="button" data-voir-main="${esc(m)}" style="background:var(--primaire);border-color:var(--primaire);color:#fff">Voir les ${liste.length} opérations</button>
-            ${[...new Set([...sous, ...sousDe(m)])].map((s) => { const n = liste.filter((o) => o.category === s); return `<button class="pilule" type="button" data-voir-main="${esc(m)}" data-voir-sous="${esc(s)}">${esc(s)} <span class="aide num">${n.length} · ${court(n.reduce((t, o) => t + Number(o.amount), 0))}</span></button>`; }).join("")}
+    <section class="carte cat-resume">
+      <div class="cat-resume-haut"><div><p class="aide">Dépenses · ${esc(PERIODES_CAT[etat.catPeriode])}</p><p class="cat-total num">${mad(total)}</p></div>
+        <p class="aide" style="text-align:end">${blocs.length} catégories<br>${deps.length} opérations</p></div>
+      <div class="cat-filtres" role="group" aria-label="Période">${Object.entries(PERIODES_CAT).map(([k, v]) => `<button class="pilule" type="button" data-periode="${k}" aria-pressed="${etat.catPeriode === k}">${v}</button>`).join("")}</div>
+      <label class="cat-recherche">${icone("i-search")}<input id="cat-q" type="search" placeholder="Chercher une catégorie…" value="${esc(etat.catRecherche || "")}" aria-label="Chercher une catégorie"></label>
+      ${total > 0 ? `<div class="cat-barre-pile" aria-hidden="true">${blocs.filter((b) => b.t > 0).map((b) => `<span style="flex:${b.t};background:${styleMain(b.m)[1]}" title="${esc(b.m)}"></span>`).join("")}</div>` : ""}
+    </section>
+    <section class="pile-cats">
+      ${blocs.length ? blocs.map((b) => {
+        const [ic, coul] = styleMain(b.m);
+        const ouvert = q || etat.catOuvertes.has(b.m);
+        return `<details class="carte cat-bloc" data-main="${esc(b.m)}" ${ouvert ? "open" : ""} style="--c:${coul}">
+          <summary class="cat-tete">${pastille([ic, coul])}
+            <span class="cat-info"><strong>${esc(b.m)}</strong>
+              <span class="aide">${b.sous.length} sous-catégorie${b.sous.length > 1 ? "s" : ""} · ${b.n} opération${b.n > 1 ? "s" : ""}</span>
+              <span class="cat-jauge"><span style="width:${pct(b.t, total)}%"></span></span></span>
+            <span class="cat-montant"><strong class="num">${court(b.t)}</strong><span class="aide num">${pct(b.t, total)} %</span></span>
+            <svg class="ic cat-chev" aria-hidden="true"><use href="#i-chev"/></svg>
+          </summary>
+          <ul class="cat-sous">
+            ${b.sous.map((s) => `<li>
+              <button class="cat-sous-ligne" type="button" data-voir-main="${esc(b.m)}" data-voir-sous="${esc(s.nom)}" ${periodeAttr} ${s.n ? "" : "disabled"}>
+                <span class="cat-point" aria-hidden="true"></span>
+                <span class="cat-info"><span class="cat-nom">${esc(s.nom)}</span>
+                  <span class="cat-jauge fine"><span style="width:${pct(s.t, b.t)}%"></span></span></span>
+                <span class="cat-montant"><span class="num">${court(s.t)}</span><span class="aide">${s.n} op.</span></span>
+                ${s.n ? `<svg class="ic cat-chev-d" aria-hidden="true"><use href="#i-chev"/></svg>` : `<span class="cat-chev-d"></span>`}
+              </button>
+              ${admin ? `<button class="btn-icone petit" type="button" data-renommer-main="${esc(b.m)}" data-renommer-sous="${esc(s.nom)}" aria-label="Modifier ${esc(s.nom)}">${icone("i-edit")}</button>` : ""}
+            </li>`).join("")}
+          </ul>
+          <div class="cat-actions">
+            <button class="pilule pilule-pleine" type="button" data-voir-main="${esc(b.m)}" ${periodeAttr} ${b.n ? "" : "disabled"}>Voir les ${b.n} opérations</button>
+            <button class="pilule" type="button" data-ajout-sous="${esc(b.m)}">${icone("i-plus")}Sous-catégorie</button>
+            ${admin ? `<button class="pilule" type="button" data-renommer-main="${esc(b.m)}">${icone("i-edit")}Renommer</button>` : ""}
           </div>
         </details>`;
-      }).join("")}
+      }).join("") : `<p class="carte aide" style="text-align:center">Aucune catégorie trouvée.</p>`}
     </section>
-    <section class="carte">
-      <h2 style="margin-bottom:.75rem">Ajouter une catégorie</h2>
-      <form id="form-cat" class="grille2">
-        <label class="champ">Catégorie principale<input name="main" list="dl-main" required></label>
-        <label class="champ">Sous-catégorie<input name="name" required></label>
-        <datalist id="dl-main">${principalesDepense().map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
-        <button class="btn btn-principal" type="submit">Ajouter</button>
-      </form>
-    </section>`;
-  $("#form-cat").addEventListener("submit", async (e) => {
+    <button class="btn btn-principal" type="button" id="cat-nouvelle" style="align-self:center">${icone("i-plus")}Nouvelle catégorie</button>`;
+
+  $$("[data-periode]").forEach((b) => b.addEventListener("click", () => { etat.catPeriode = b.dataset.periode; vueCategories(); }));
+  const champ = $("#cat-q");
+  champ.addEventListener("input", () => { etat.catRecherche = champ.value; const pos = champ.selectionStart; vueCategories(); const c = $("#cat-q"); c.focus(); c.setSelectionRange(pos, pos); });
+  $$(".cat-bloc").forEach((d) => d.addEventListener("toggle", () => { d.open ? etat.catOuvertes.add(d.dataset.main) : etat.catOuvertes.delete(d.dataset.main); }));
+  $$("[data-ajout-sous]").forEach((b) => b.addEventListener("click", () => ouvrirEditionCat({ main: b.dataset.ajoutSous })));
+  $$("[data-renommer-main]").forEach((b) => b.addEventListener("click", () => ouvrirEditionCat({ main: b.dataset.renommerMain, sous: b.dataset.renommerSous, renommer: true })));
+  $("#cat-nouvelle").addEventListener("click", () => ouvrirEditionCat({}));
+}
+
+// Ajouter / renommer / déplacer une catégorie ou une sous-catégorie
+function ouvrirEditionCat({ main = "", sous, renommer = false }) {
+  let dlg = $("#dlg-cat");
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "dlg-cat"; dlg.className = "feuille"; dlg.setAttribute("aria-labelledby", "cat-titre"); document.body.append(dlg); }
+  const mode = !renommer ? "ajout" : sous !== undefined ? "sous" : "main";
+  const titre = { ajout: main ? "Nouvelle sous-catégorie" : "Nouvelle catégorie", sous: "Modifier la sous-catégorie", main: "Renommer la catégorie" }[mode];
+  const n = mode === "sous" ? etat.operations.filter((o) => o.main_category === main && o.category === sous).length
+    : mode === "main" ? etat.operations.filter((o) => o.main_category === main).length : 0;
+  dlg.innerHTML = `<form method="dialog" id="form-cat">
+    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="cat-titre">${titre}</h2><span class="espace-ic"></span></div>
+    <div class="feuille-corps pile">
+      <label class="champ">Catégorie principale<input name="main" list="dl-main" required value="${esc(main)}" autocomplete="off"></label>
+      ${mode !== "main" ? `<label class="champ">Sous-catégorie<input name="name" required value="${esc(sous ?? "")}" autocomplete="off"></label>` : ""}
+      <datalist id="dl-main">${principalesDepense().map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
+      ${mode === "sous" ? `<p class="aide">Pour déplacer cette sous-catégorie, choisissez une autre catégorie principale. ${n > 1 ? `Ses ${n} opérations suivront.` : n === 1 ? "Son opération suivra." : ""}</p>` : ""}
+      ${mode === "main" ? `<p class="aide">Les ${n} opérations de cette catégorie seront mises à jour.</p>` : ""}
+    </div>
+    <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Annuler</button>
+      <button class="btn btn-principal" type="submit">Enregistrer</button></div></form>`;
+  $$("[data-fermer]", dlg).forEach((b) => b.addEventListener("click", () => dlg.close()));
+  $("#form-cat", dlg).addEventListener("submit", async (e) => {
     e.preventDefault();
-    const { error } = await sb.from("categories").insert({ main: e.target.main.value.trim(), name: e.target.name.value.trim() });
-    if (error) return toast(erreur(error));
-    toast("Catégorie ajoutée"); await rafraichir();
+    const nm = e.target.main.value.trim(), ns = e.target.name?.value.trim();
+    const btn = e.submitter; if (btn) btn.disabled = true;
+    try {
+      if (mode === "ajout") {
+        const { error } = await sb.from("categories").insert({ main: nm, name: ns });
+        if (error && error.code !== "23505") throw error;
+        toast("Catégorie ajoutée");
+      } else if (mode === "sous") {
+        if (nm === main && ns === sous) { dlg.close(); return; }
+        let r = await sb.from("transactions").update({ main_category: nm, category: ns }).eq("main_category", main).eq("category", sous);
+        if (r.error) throw r.error;
+        r = await sb.from("categories").upsert({ main: nm, name: ns }, { onConflict: "main,name", ignoreDuplicates: true });
+        if (r.error) throw r.error;
+        r = await sb.from("categories").delete().eq("main", main).eq("name", sous);
+        if (r.error) throw r.error;
+        toast("Sous-catégorie modifiée");
+      } else {
+        if (nm === main) { dlg.close(); return; }
+        let r = await sb.from("transactions").update({ main_category: nm }).eq("main_category", main);
+        if (r.error) throw r.error;
+        const noms = etat.categories.filter((c) => c.main === main).map((c) => ({ main: nm, name: c.name }));
+        if (noms.length) { r = await sb.from("categories").upsert(noms, { onConflict: "main,name", ignoreDuplicates: true }); if (r.error) throw r.error; }
+        r = await sb.from("categories").delete().eq("main", main);
+        if (r.error) throw r.error;
+        etat.catOuvertes?.delete(main); etat.catOuvertes?.add(nm);
+        toast("Catégorie renommée");
+      }
+      dlg.close();
+      if (main) etat.catOuvertes?.add(nm);
+      await rafraichir();
+    } catch (err) { toast(erreur(err)); if (btn) btn.disabled = false; }
   });
+  dlg.showModal();
+  (mode === "ajout" && main ? $("[name=name]", dlg) : $("[name=main]", dlg)).focus();
 }
 
 // ============ Détail d'une opération ============
@@ -1024,7 +1127,7 @@ function vueCompte() {
 // Clic sur une catégorie (n'importe quelle vue) : voir toutes ses opérations
 $("#vue").addEventListener("click", (e) => {
   const el = e.target.closest("[data-voir-main]");
-  if (el) voirCategorie(el.dataset.voirMain, el.dataset.voirSous || "");
+  if (el && !el.disabled) voirCategorie(el.dataset.voirMain, el.dataset.voirSous || "", el.dataset.du || "", el.dataset.au || "");
 });
 $("#vue").addEventListener("keydown", (e) => {
   const el = e.target.closest("[data-voir-main][role=button]");
