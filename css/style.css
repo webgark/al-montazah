@@ -347,3 +347,17 @@ dialog{color:var(--texte)}
 /* ===== Bandeau de mise à jour ===== */
 #bandeau-maj{position:fixed;left:.75rem;right:.75rem;margin:0 auto;max-width:520px;justify-content:space-between;top:calc(.6rem + env(safe-area-inset-top));z-index:120;display:flex;align-items:center;gap:.75rem;padding:.5rem .5rem .5rem 1rem;border-radius:14px;background:var(--encre);color:#fff;font-weight:600;font-size:.9rem;box-shadow:var(--ombre-l);animation:monte .25s ease-out}
 #bandeau-maj .btn{background:#fff;color:var(--encre);border:none;white-space:nowrap}
+
+/* ===== Hors ligne / synchronisation ===== */
+#etat-sync{display:flex;align-items:center;gap:.6rem;justify-content:center;padding:.45rem 1rem;font-weight:700;font-size:.85rem;text-align:center}
+#etat-sync[hidden]{display:none}
+#etat-sync.hors-ligne{background:#3f3f46;color:#fff}
+#etat-sync.attente{background:#fff4d6;color:#7a4b00}
+#etat-sync .point{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+#etat-sync.hors-ligne .point{background:#fbbf24}
+#etat-sync .btn{min-height:32px;padding:.2rem .8rem}
+.badge-attente{display:inline-block;padding:.05rem .45rem;border-radius:999px;background:#fff4d6;color:#7a4b00;font-weight:700;font-size:.72rem}
+.badge-attente.erreur{background:#fde2e2;color:#b42318}
+.det-attente{padding:.7rem .9rem;border-radius:12px;background:#fff4d6;color:#7a4b00;font-weight:600;font-size:.9rem}
+.det-attente.erreur{background:#fde2e2;color:#b42318}
+.badge-attente{align-self:flex-start;width:fit-content}

@@ -71,9 +71,10 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "20261213e"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612131339"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
-const peutModifier = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
+const peutModifier = (op) => !op.enAttente && peutModifierBase(op);
+const peutModifierBase = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
 const estSortie = (o) => o.kind === "depense" || o.kind === "retrait";
 function debutMois(d) { return new Date(d.getFullYear(), d.getMonth(), 1); }
 function debutJour(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
@@ -115,11 +116,117 @@ async function basculerExclu(id) {
 }
 const concerne = (op, wid) => !wid || op.wallet_id === wid || op.to_wallet_id === wid;
 
+// ============ Hors ligne : stockage local (IndexedDB) ============
+const estErreurReseau = (e) => !navigator.onLine || /fetch|network|load failed|timeout|ERR_INTERNET/i.test(`${e?.message || ""} ${e?.details || ""} ${e?.name || ""} ${e || ""}`);
+let dbLocale;
+function ouvrirDb() {
+  dbLocale ??= new Promise((res, rej) => {
+    const r = indexedDB.open("al-montazah", 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore("cache"); r.result.createObjectStore("file", { keyPath: "cle" }); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return dbLocale;
+}
+async function stock(nom, mode, action) {
+  const db = await ouvrirDb();
+  return new Promise((res, rej) => {
+    const t = db.transaction(nom, mode); const req = action(t.objectStore(nom));
+    t.oncomplete = () => res(req?.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  });
+}
+const cacheLire = (k) => stock("cache", "readonly", (o) => o.get(k)).catch(() => undefined);
+const cacheEcrire = (k, v) => stock("cache", "readwrite", (o) => o.put(v, k)).catch((e) => console.warn(e));
+const fileLister = () => stock("file", "readonly", (o) => o.getAll()).then((l) => (l || []).sort((a, b) => a.cree - b.cree)).catch(() => []);
+const fileAjouter = (item) => stock("file", "readwrite", (o) => o.put(item));
+const fileRetirer = (cle) => stock("file", "readwrite", (o) => o.delete(cle));
+
+// Session gardée par Supabase dans le téléphone (utile quand le jeton ne peut pas être rafraîchi hors ligne)
+function sessionLocale() {
+  try {
+    const cle = `sb-${new URL(SUPABASE_URL).hostname.split(".")[0]}-auth-token`;
+    const s = JSON.parse(localStorage.getItem(cle) || "null");
+    return s?.user ? s : null;
+  } catch { return null; }
+}
+
+// Ajoute les opérations en attente à l'affichage (et corrige les soldes)
+async function appliquerFile() {
+  const file = await fileLister();
+  etat.file = file;
+  const attente = file.map((it) => ({ ...it.ligne, id: `f-${it.cle}`, enAttente: true, created_by: etat.moi?.user_id, erreurSync: it.erreur || null }));
+  if (!attente.length) return;
+  etat.operations = [...attente, ...etat.operations].sort((a, b) => new Date(b.occurred_at) - new Date(a.occurred_at));
+  etat.soldes = etat.soldes.map((w) => ({ ...w, balance: Number(w.balance) + attente.filter((o) => concerne(o, w.id)).reduce((t, o) => t + signe(o, w.id), 0) }));
+  attente.forEach((o) => {
+    if (o.kind === "depense" && o.main_category && !etat.categories.some((c) => c.main === o.main_category && c.name === o.category))
+      etat.categories.push({ main: o.main_category, name: o.category });
+  });
+}
+
+function majEtatSync() {
+  let b = $("#etat-sync");
+  if (!b) { b = document.createElement("div"); b.id = "etat-sync"; b.setAttribute("role", "status"); $(".barre-app")?.after(b); }
+  const n = etat.file?.length || 0;
+  const horsLigne = !navigator.onLine || etat.horsLigne;
+  const pl = (k) => `${k} opération${k > 1 ? "s" : ""}`;
+  let txt = "";
+  if (horsLigne) txt = `Hors ligne${n ? ` · ${pl(n)} en attente d'envoi` : " · données enregistrées sur le téléphone"}`;
+  else if (etat.syncEnCours) txt = `Envoi de ${pl(n)}…`;
+  else if (n) txt = `${pl(n)} en attente d'envoi`;
+  b.hidden = !txt;
+  b.className = horsLigne ? "hors-ligne" : "attente";
+  b.innerHTML = txt ? `<span class="point" aria-hidden="true"></span>${esc(txt)}${!horsLigne && n && !etat.syncEnCours ? `<button type="button" class="btn btn-petit" id="btn-sync">Envoyer</button>` : ""}` : "";
+  $("#btn-sync", b)?.addEventListener("click", () => synchroniser(true));
+}
+
+// Envoie les opérations saisies hors ligne
+async function synchroniser(manuel = false) {
+  if (etat.syncEnCours || !etat.moi || !navigator.onLine) return;
+  const file = await fileLister();
+  if (!file.length) return;
+  const { data: sess } = await sb.auth.getSession();
+  if (!sess?.session) { if (manuel) toast("Reconnectez-vous pour envoyer les opérations en attente"); return; }
+  etat.syncEnCours = true; majEtatSync();
+  let ok = 0, echec = 0;
+  try {
+    for (const it of file) {
+      let id;
+      const ins = await sb.from("transactions").insert({ ...it.ligne, cle_client: it.cle }).select("id").single();
+      if (ins.error) {
+        if (ins.error.code === "23505") {
+          const deja = await sb.from("transactions").select("id").eq("cle_client", it.cle).maybeSingle();
+          id = deja.data?.id;
+        }
+        if (!id) {
+          if (estErreurReseau(ins.error)) break;
+          echec++; it.erreur = erreur(ins.error); await fileAjouter(it); continue;
+        }
+      } else id = ins.data.id;
+      if (it.nouvelleCat) await sb.from("categories").insert(it.nouvelleCat);
+      for (const ph of it.photos || []) {
+        const path = `${id}/${crypto.randomUUID()}.${ph.ext}`;
+        const up = await sb.storage.from(BUCKET).upload(path, ph.blob, { contentType: ph.type, upsert: false });
+        if (!up.error) await sb.from("transaction_photos").insert({ transaction_id: id, path });
+      }
+      await fileRetirer(it.cle);
+      ok++;
+    }
+  } catch (e) { console.warn(e); }
+  etat.syncEnCours = false;
+  if (ok) toast(`${ok} opération${ok > 1 ? "s" : ""} envoyée${ok > 1 ? "s" : ""}`);
+  if (echec) toast(`${echec} opération(s) refusée(s) : touchez-les pour voir l'erreur`);
+  await rafraichir();
+}
+window.addEventListener("online", () => { etat.horsLigne = false; majEtatSync(); synchroniser(); });
+window.addEventListener("offline", () => { etat.horsLigne = true; majEtatSync(); });
+setInterval(() => { if (etat.file?.length) synchroniser(); }, 60 * 1000);
+
 // ============ Authentification ============
 async function demarrer() {
   if (window.Capacitor?.isNativePlatform?.()) $("#lien-apk")?.remove();
-  const { data } = await sb.auth.getSession();
-  etat.session = data.session;
+  let data = { session: null };
+  try { ({ data } = await sb.auth.getSession()); } catch (e) { console.warn(e); }
+  etat.session = data?.session || (!navigator.onLine ? sessionLocale() : null);
   sb.auth.onAuthStateChange((_e, s) => {
     const avant = etat.session?.user?.id;
     etat.session = s;
@@ -170,8 +277,12 @@ $("#form-premier").addEventListener("submit", async (e) => {
 
 async function entrer() {
   $("#ecran-auth").hidden = true;
-  let { data: moi } = await sb.from("members").select("*").eq("user_id", etat.session.user.id).maybeSingle();
-  if (!moi) {
+  const uid = etat.session.user.id;
+  const rep = await sb.from("members").select("*").eq("user_id", uid).maybeSingle();
+  let moi = rep.data;
+  if (rep.error && estErreurReseau(rep.error)) { moi = await cacheLire(`moi-${uid}`); etat.horsLigne = true; }
+  else if (moi) cacheEcrire(`moi-${uid}`, moi);
+  if (!moi && !rep.error) {
     const { data: existe } = await sb.rpc("mz_admin_exists");
     if (existe === false) {
       const nom = localStorage.getItem("mz_nom_admin") || etat.session.user.user_metadata?.nom || null;
@@ -179,6 +290,7 @@ async function entrer() {
       ({ data: moi } = await sb.from("members").select("*").eq("user_id", etat.session.user.id).maybeSingle());
     }
   }
+  if (!moi && rep.error) { afficherAuth(); return; }
   if (!moi) {
     $("#ecran-auth").hidden = false;
     $("#form-premier").hidden = true;
@@ -193,6 +305,7 @@ async function entrer() {
   $("#app").hidden = false;
   await charger();
   routeur();
+  synchroniser();
 }
 
 // ============ Données ============
@@ -229,8 +342,23 @@ async function charger() {
     etat.membres = membres.data;
     etat.photos = new Map();
     photos.forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
+    etat.horsLigne = false;
+    cacheEcrire(`donnees-${etat.moi.user_id}`, { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, membres: etat.membres, photos: photos, exclus: [...etat.pfExclus], le: Date.now() });
     $("#sous-titre").textContent = `${etat.moi.display_name || identifiant(etat.moi)}${etat.moi.wallet_id ? " · " + nomPf(etat.moi.wallet_id) : ""}${estAdmin() ? " · Admin" : ""}`;
-  } catch (e) { toast(erreur(e)); }
+  } catch (e) {
+    const snap = estErreurReseau(e) ? await cacheLire(`donnees-${etat.moi.user_id}`) : null;
+    if (!snap) { toast(estErreurReseau(e) ? "Pas de connexion internet" : erreur(e)); }
+    else {
+      etat.horsLigne = true;
+      etat.portefeuilles = snap.pf; etat.soldes = snap.soldes; etat.categories = snap.cats; etat.operations = snap.ops; etat.membres = snap.membres;
+      etat.pfExclus = new Set(snap.exclus || []);
+      etat.photos = new Map();
+      (snap.photos || []).forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
+      $("#sous-titre").textContent = `${etat.moi.display_name || identifiant(etat.moi)} · hors ligne`;
+    }
+  }
+  await appliquerFile();
+  majEtatSync();
 }
 
 // ============ Navigation ============
@@ -291,11 +419,12 @@ function ligneOp(o, wid) {
     o.kind !== "transfert" ? esc(nomPf(o.wallet_id)) : "Transfert",
     o.notes ? `<bdi>${esc(o.notes.split("\n")[0])}</bdi>` : "",
   ].filter(Boolean).join(" · ");
+  const attente = o.enAttente ? `<span class="badge-attente${o.erreurSync ? " erreur" : ""}">${o.erreurSync ? "Refusée" : "En attente"}</span> ` : "";
   const classe = o.kind === "transfert" && !wid ? "neutre" : s < 0 ? "neg" : "pos";
   const txt = o.kind === "transfert" && !wid ? nf.format(o.amount) : `${s < 0 ? "−" : "+"}${nf.format(Math.abs(s))}`;
   return `<button class="op" type="button" data-op="${o.id}">
     ${pastille(styleCat(o))}
-    <span class="op-txt"><strong>${titre}</strong><span>${nbPhotos ? icone("i-clip") + " " : ""}${sous}</span></span>
+    <span class="op-txt"><strong>${titre}</strong><span>${attente}${nbPhotos ? icone("i-clip") + " " : ""}${sous}</span></span>
     <span class="op-mt num ${classe}">${txt}<small>${fHeure.format(new Date(o.occurred_at))}</small></span>
   </button>`;
 }
@@ -325,7 +454,7 @@ function groupesParJour(ops, wid) {
 }
 
 function brancherOps(racine = $("#vue")) {
-  $$("[data-op]", racine).forEach((b) => b.addEventListener("click", () => ouvrirDetail(Number(b.dataset.op))));
+  $$("[data-op]", racine).forEach((b) => b.addEventListener("click", () => ouvrirDetail(/^\d+$/.test(b.dataset.op) ? Number(b.dataset.op) : b.dataset.op)));
 }
 
 // ============ Vue : Accueil ============
@@ -755,7 +884,7 @@ function ouvrirEditionCat({ main = "", sous, renommer = false }) {
 // ============ Détail d'une opération ============
 const dlgDetail = $("#dlg-detail");
 async function ouvrirDetail(id) {
-  const o = etat.operations.find((x) => x.id === id);
+  const o = etat.operations.find((x) => String(x.id) === String(id));
   if (!o) return;
   const s = signe(o, 0);
   const auteur = etat.membres.find((m) => m.user_id === o.created_by);
@@ -776,13 +905,19 @@ async function ouvrirDetail(id) {
         <div class="det-montant num ${o.kind === "transfert" ? "neutre" : s < 0 ? "neg" : "pos"}">${o.kind === "transfert" ? "" : s < 0 ? "−" : "+"}${mad(o.amount)}</div>
       </div>
       <dl class="det-liste">${lignes.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
+      ${o.enAttente ? `<p class="det-attente${o.erreurSync ? " erreur" : ""}">${o.erreurSync ? `Refusée par le serveur : ${esc(o.erreurSync)}` : "Enregistrée sur le téléphone. Elle sera envoyée automatiquement dès que la connexion revient."}</p>` : ""}
       ${o.notes ? `<div class="det-notes" dir="auto">${esc(o.notes)}</div>` : ""}
       ${photos.length ? `<div><p class="champ-titre">Photos (${photos.length})</p><div class="photos" id="det-photos">${photos.map((p) => `<div class="photo"><img data-path="${esc(p.path)}" alt="Justificatif"></div>`).join("")}</div></div>` : ""}
     </div>
     <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Fermer</button>
+      ${o.enAttente ? `<button class="btn btn-danger" type="button" id="det-annuler">${icone("i-trash")}Supprimer</button>` : ""}
       ${peutModifier(o) ? `<button class="btn btn-principal" type="button" id="det-modifier">${icone("i-edit")}Modifier</button>` : ""}</div>`;
   $$("[data-fermer]", dlgDetail).forEach((b) => b.addEventListener("click", () => dlgDetail.close()));
   $("#det-modifier")?.addEventListener("click", () => { dlgDetail.close(); ouvrirEdition(o); });
+  $("#det-annuler")?.addEventListener("click", async () => {
+    if (!confirm("Supprimer cette opération qui n'a pas encore été envoyée ?")) return;
+    await fileRetirer(String(o.id).slice(2)); dlgDetail.close(); toast("Opération supprimée"); await rafraichir();
+  });
   dlgDetail.showModal();
   if (photos.length) await afficherVignettes($("#det-photos"), photos.map((p) => p.path));
 }
@@ -955,13 +1090,26 @@ formOp.addEventListener("submit", async (e) => {
   if (kind === "depense" && !main) { msg.textContent = "Choisissez une catégorie."; return; }
   if (kind === "transfert" && (!ligne.to_wallet_id || ligne.to_wallet_id === ligne.wallet_id)) { msg.textContent = "Choisissez un portefeuille de destination différent."; return; }
   btn.disabled = true; btn.textContent = "Enregistrement…";
+  const enFile = async () => {
+    const photos = [];
+    for (const p of photosNouvelles) photos.push(await compresser(p.file));
+    const nouvelleCat = kind === "depense" && main && !etat.categories.some((c) => c.main === main && c.name === ligne.category) ? { main, name: ligne.category } : null;
+    await fileAjouter({ cle: crypto.randomUUID(), ligne, nouvelleCat, photos, cree: Date.now() });
+    dlg.close();
+    toast("Pas de connexion : opération gardée sur le téléphone, elle sera envoyée automatiquement");
+    await rafraichir();
+  };
+  if (opEnCours && !navigator.onLine) { msg.textContent = "Connexion internet nécessaire pour modifier une opération."; btn.disabled = false; btn.textContent = "Enregistrer"; return; }
+  if (!opEnCours && (!navigator.onLine || etat.horsLigne)) { try { await enFile(); } catch (err) { msg.textContent = erreur(err); } btn.disabled = false; btn.textContent = "Enregistrer"; return; }
   try {
     let id = opEnCours?.id;
     if (opEnCours) {
       const { error } = await sb.from("transactions").update(ligne).eq("id", id);
       if (error) throw error;
     } else {
-      const { data, error } = await sb.from("transactions").insert(ligne).select("id").single();
+      const cle = crypto.randomUUID();
+      const { data, error } = await sb.from("transactions").insert({ ...ligne, cle_client: cle }).select("id").single();
+      if (error && estErreurReseau(error)) { await enFile(); btn.disabled = false; btn.textContent = "Enregistrer"; return; }
       if (error) throw error;
       id = data.id;
     }
@@ -978,6 +1126,7 @@ formOp.addEventListener("submit", async (e) => {
 
 $("#btn-supprimer-op").addEventListener("click", async () => {
   if (!opEnCours || !confirm("Supprimer définitivement cette opération et ses photos ?")) return;
+  if (!navigator.onLine) { $(".msg", formOp).textContent = "Connexion internet nécessaire pour supprimer."; return; }
   const photos = etat.photos.get(opEnCours.id) || [];
   if (photos.length) await sb.storage.from(BUCKET).remove(photos.map((p) => p.path));
   const { error } = await sb.from("transactions").delete().eq("id", opEnCours.id);
@@ -1183,5 +1332,7 @@ function afficherMiseAJour(version) {
 verifierMiseAJour();
 setInterval(verifierMiseAJour, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") verifierMiseAJour(); });
+
+if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch((e) => console.warn(e));
 
 demarrer();

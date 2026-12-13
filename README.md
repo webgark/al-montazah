@@ -35,3 +35,7 @@ Settings → Pages → Source : *Deploy from a branch* → `main` / `(root)`.
 3. Dans **Administration**, créer un compte pour chaque personne et lui attribuer son portefeuille.
 
 > Dans Supabase → Authentication → URL Configuration, renseigner l'adresse du site comme *Site URL* pour que les liens de confirmation y renvoient.
+
+## Hors ligne
+- `sw.js` garde l'application sur le téléphone (site et APK) : elle s'ouvre sans internet.
+- Les données sont gardées dans IndexedDB ; les opérations saisies sans connexion (avec photos) attendent dans une file locale et sont envoyées automatiquement au retour d'internet (colonne `cle_client` pour éviter les doublons).
