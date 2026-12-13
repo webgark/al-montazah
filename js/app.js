@@ -24,15 +24,13 @@ const TYPES = { depense: "Dépense", entree: "Entrée", transfert: "Transfert", 
 
 // Icône + couleur de chaque catégorie principale
 const STYLE_CAT = {
-  "Construction": ["c-construction", "#b45309"],
+  "Gros œuvre": ["c-construction", "#b45309"],
+  "Menuiserie & ferronnerie": ["c-aluminium", "#475569"],
+  "Plomberie & assainissement": ["c-eau", "#0284c7"],
   "Électricité": ["c-electricite", "#ca8a04"],
-  "Eau": ["c-eau", "#0284c7"],
-  "Zellige": ["c-zellige", "#0f766e"],
+  "Finitions": ["c-zellige", "#0f766e"],
   "Factures & administratif": ["c-factures", "#be185d"],
-  "Fer (ferraillage)": ["c-fer", "#475569"],
   "Gardien de nuit": ["c-gardien", "#3730a3"],
-  "Aluminium": ["c-aluminium", "#64748b"],
-  "Frais bancaires": ["c-banque", "#7c3aed"],
   "Divers": ["c-divers", "#6b7280"],
 };
 const PALETTE_SUPP = ["#9333ea", "#15803d", "#c2410c", "#0e7490", "#a21caf", "#4d7c0f"];
