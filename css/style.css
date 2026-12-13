@@ -343,3 +343,7 @@ dialog{color:var(--texte)}
 .pf-carte .pf-bas{padding-right:3.2rem}
 .pf-carte.exclu .pf-montant{text-decoration:line-through;text-decoration-thickness:3px;opacity:.85}
 .lien-apk{display:block;text-align:center;margin-top:1rem;font-weight:700;color:var(--primaire);min-height:44px;line-height:44px}
+
+/* ===== Bandeau de mise à jour ===== */
+#bandeau-maj{position:fixed;left:.75rem;right:.75rem;margin:0 auto;max-width:520px;justify-content:space-between;top:calc(.6rem + env(safe-area-inset-top));z-index:120;display:flex;align-items:center;gap:.75rem;padding:.5rem .5rem .5rem 1rem;border-radius:14px;background:var(--encre);color:#fff;font-weight:600;font-size:.9rem;box-shadow:var(--ombre-l);animation:monte .25s ease-out}
+#bandeau-maj .btn{background:#fff;color:var(--encre);border:none;white-space:nowrap}

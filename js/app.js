@@ -71,6 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
+const VERSION = "20261213e"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
 const estSortie = (o) => o.kind === "depense" || o.kind === "retrait";
@@ -1158,5 +1159,29 @@ $("#vue").addEventListener("keydown", (e) => {
 
 // Fermer les feuilles en touchant le fond
 [dlg, dlgDetail].forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
+
+// ============ Mise à jour (site et application Android) ============
+async function verifierMiseAJour() {
+  try {
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" });
+    if (!r.ok) return;
+    const { version } = await r.json();
+    if (version && version !== VERSION) afficherMiseAJour(version);
+  } catch { /* hors ligne */ }
+}
+function afficherMiseAJour(version) {
+  if ($("#bandeau-maj")) return;
+  const b = document.createElement("div");
+  b.id = "bandeau-maj"; b.setAttribute("role", "status");
+  b.innerHTML = `<span>Une nouvelle version est disponible</span><button class="btn btn-petit" type="button">Mettre à jour</button>`;
+  $("button", b).addEventListener("click", () => {
+    $("button", b).disabled = true;
+    location.replace(`${location.pathname}?v=${encodeURIComponent(version)}${location.hash}`);
+  });
+  document.body.append(b);
+}
+verifierMiseAJour();
+setInterval(verifierMiseAJour, 5 * 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") verifierMiseAJour(); });
 
 demarrer();
