@@ -1,0 +1,10 @@
+{
+  "appId": "ma.almontazah.app",
+  "appName": "Al Montazah",
+  "webDir": "www",
+  "server": {
+    "url": "https://webgark.github.io/al-montazah/",
+    "androidScheme": "https"
+  },
+  "android": { "backgroundColor": "#0b7a55" }
+}

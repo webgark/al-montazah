@@ -342,3 +342,4 @@ dialog{color:var(--texte)}
 .pf-oeil:focus-visible{outline:3px solid #fff}
 .pf-carte .pf-bas{padding-right:3.2rem}
 .pf-carte.exclu .pf-montant{text-decoration:line-through;text-decoration-thickness:3px;opacity:.85}
+.lien-apk{display:block;text-align:center;margin-top:1rem;font-weight:700;color:var(--primaire);min-height:44px;line-height:44px}

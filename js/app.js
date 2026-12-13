@@ -71,6 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
+const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
 const estSortie = (o) => o.kind === "depense" || o.kind === "retrait";
 function debutMois(d) { return new Date(d.getFullYear(), d.getMonth(), 1); }
@@ -115,6 +116,7 @@ const concerne = (op, wid) => !wid || op.wallet_id === wid || op.to_wallet_id ==
 
 // ============ Authentification ============
 async function demarrer() {
+  if (window.Capacitor?.isNativePlatform?.()) $("#lien-apk")?.remove();
   const { data } = await sb.auth.getSession();
   etat.session = data.session;
   sb.auth.onAuthStateChange((_e, s) => {
@@ -506,6 +508,9 @@ function vuePlus() {
       ${item("#/categories", "i-tags", "#0b7a55", "Catégories", "Catégories et sous-catégories de dépenses")}
       ${estAdmin() ? item("#/admin", "i-users", "#7c3aed", "Administration", "Membres, accès et portefeuilles") : ""}
     </nav>
+    ${window.Capacitor?.isNativePlatform?.() ? "" : `<nav class="carte menu" aria-label="Application">
+      ${item(APK_URL, "i-download", "#0b7a55", "Télécharger l'application Android", "Fichier APK à installer sur le téléphone")}
+    </nav>`}
     <nav class="carte menu" aria-label="Compte">
       ${item("#/compte", "i-user", "#b45309", "Mon compte", esc(identifiant(etat.moi)))}
       <button type="button" id="plus-deco"><span class="ic-boite" style="background:#c628281f;color:#c62828">${icone("i-logout")}</span><strong>Se déconnecter</strong></button>

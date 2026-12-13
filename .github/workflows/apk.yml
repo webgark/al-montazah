@@ -1,0 +1,72 @@
+name: APK Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["android-app/**", ".github/workflows/apk.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Projet Capacitor
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+      - name: Icône et nom
+        run: |
+          RES=android/app/src/main/res
+          rm -rf $RES/mipmap-anydpi-v26
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            cp res/mipmap-$d/ic_launcher.png $RES/mipmap-$d/ic_launcher.png
+            cp res/mipmap-$d/ic_launcher_round.png $RES/mipmap-$d/ic_launcher_round.png
+            rm -f $RES/mipmap-$d/ic_launcher_foreground.png
+          done
+      - name: Construire l'APK signé
+        working-directory: android-app/android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/cle.keystore
+          else
+            echo "::warning::Pas de clé dans les secrets : clé temporaire (les mises à jour demanderont de désinstaller l'ancienne version)."
+            KEYSTORE_PW=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore $RUNNER_TEMP/cle.keystore -alias almontazah -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KEYSTORE_PW" -keypass "$KEYSTORE_PW" -dname "CN=Al Montazah, C=MA"
+          fi
+          chmod +x gradlew
+          ./gradlew assembleRelease \
+            -Pandroid.injected.signing.store.file=$RUNNER_TEMP/cle.keystore \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PW" \
+            -Pandroid.injected.signing.key.alias=almontazah \
+            -Pandroid.injected.signing.key.password="$KEYSTORE_PW"
+          cp app/build/outputs/apk/release/app-release.apk $GITHUB_WORKSPACE/al-montazah.apk
+      - name: Publier dans « Releases »
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete apk --yes --cleanup-tag || true
+          gh release create apk al-montazah.apk --title "Application Android" --notes "Dernière version de l'application Al Montazah (build ${{ github.run_number }})." --latest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: al-montazah-apk
+          path: al-montazah.apk
