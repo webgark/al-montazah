@@ -11,7 +11,7 @@ const normaliser = (v) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u03
 const identifiant = (m) => m?.username || m?.email || "";
 
 // ============ État ============
-const filtresVides = () => ({ wallet: "", kind: "", main: "", du: "", au: "", q: "", photos: false });
+const filtresVides = () => ({ wallet: "", kind: "", main: "", sous: "", du: "", au: "", q: "", photos: false });
 const etat = {
   session: null, moi: null,
   portefeuilles: [], soldes: [], categories: [], operations: [], membres: [],
@@ -357,7 +357,7 @@ function vueAccueil() {
         <section class="carte">
           <div class="carte-tete"><h2>Ce mois-ci</h2><a href="#/stats">Détails</a></div>
           ${top.length ? top.map(([k, v]) => `
-            <div class="cat-ligne">${pastille(styleMain(k), true)}<div class="corps"><div class="haut"><span>${esc(k)}</span><span class="num">${court(v)}</span></div>
+            <div class="cat-ligne" role="button" tabindex="0" style="cursor:pointer" data-voir-main="${esc(k)}" title="Voir les opérations">${pastille(styleMain(k), true)}<div class="corps"><div class="haut"><span>${esc(k)}</span><span class="num">${court(v)}</span></div>
             <div class="piste"><div class="rempli" style="width:${(v / maxTop) * 100}%;background:${styleMain(k)[1]}"></div></div></div></div>`).join("")
             : '<p class="aide">Aucune dépense ce mois-ci.</p>'}
         </section>
@@ -420,7 +420,7 @@ function vueStats() {
         </div>
         <div style="margin-top:1rem">
           ${cats.map(([k, v]) => `
-            <div class="cat-ligne">${pastille(styleMain(k))}
+            <div class="cat-ligne" role="button" tabindex="0" style="cursor:pointer" data-stat-cat="${esc(k)}" title="Voir les opérations">${pastille(styleMain(k))}
               <div class="corps">
                 <div class="haut"><span>${esc(k)}</span><span class="num">${mad(v)}</span></div>
                 <div class="piste"><div class="rempli" style="width:${(v / (total || 1)) * 100}%;background:${styleMain(k)[1]}"></div></div>
@@ -440,12 +440,17 @@ function vueStats() {
         <section class="carte">
           <div class="carte-tete"><h2>Depuis le début</h2><span class="num" style="font-weight:800">${mad(totalGlobal)}</span></div>
           ${tousCats.map(([k, v]) => `
-            <div class="cat-ligne">${pastille(styleMain(k), true)}<div class="corps"><div class="haut"><span>${esc(k)}</span><span class="num">${court(v)}</span></div>
+            <div class="cat-ligne" role="button" tabindex="0" style="cursor:pointer" data-voir-main="${esc(k)}" title="Voir les opérations">${pastille(styleMain(k), true)}<div class="corps"><div class="haut"><span>${esc(k)}</span><span class="num">${court(v)}</span></div>
             <div class="piste"><div class="rempli" style="width:${(v / (tousCats[0][1] || 1)) * 100}%;background:${styleMain(k)[1]}"></div></div></div></div>`).join("")}
         </section>
       </div>
     </div>`;
   $$("[data-stpf]").forEach((b) => b.addEventListener("click", () => { etat.statsPf = b.dataset.stpf; vueStats(); }));
+  $$("[data-stat-cat]").forEach((el) => {
+    const go = () => voirCategorie(el.dataset.statCat, "", isoJour(m0), isoJour(new Date(m1 - 864e5)), etat.statsPf);
+    el.addEventListener("click", go);
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  });
   $("#m-prec").addEventListener("click", () => { etat.statsMois = mPrec; vueStats(); });
   $("#m-suiv").addEventListener("click", () => { etat.statsMois = m1; vueStats(); });
   $$("[data-mois]").forEach((b) => b.addEventListener("click", () => { const [a, m] = b.dataset.mois.split("-").map(Number); etat.statsMois = new Date(a, m, 1); vueStats(); }));
@@ -503,6 +508,7 @@ function opsFiltrees() {
     if (!concerne(o, wid)) return false;
     if (f.kind && o.kind !== f.kind) return false;
     if (f.main && o.main_category !== f.main) return false;
+    if (f.sous && o.category !== f.sous) return false;
     if (f.photos && !etat.photos.get(o.id)?.length) return false;
     const d = new Date(o.occurred_at);
     if ((du && d < du) || (au && d > au)) return false;
@@ -522,6 +528,7 @@ function vueOperations() {
         <label class="champ">Portefeuille<select name="wallet"><option value="">Tous</option>${etat.portefeuilles.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label>
         <label class="champ">Type<select name="kind"><option value="">Tous</option>${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
         <label class="champ">Catégorie<select name="main"><option value="">Toutes</option>${principales.map((c) => `<option>${esc(c)}</option>`).join("")}</select></label>
+        <label class="champ">Sous-catégorie<select name="sous" ${f.main ? "" : "disabled"}><option value="">Toutes</option>${sousDe(f.main).map((c) => `<option>${esc(c)}</option>`).join("")}</select></label>
         <label class="champ">Du<input type="date" name="du"></label>
         <label class="champ">Au<input type="date" name="au"></label>
         <label class="champ" style="flex-direction:row;align-items:center;gap:.5rem;min-height:46px;align-self:end"><input type="checkbox" name="photos" style="width:22px;min-height:22px">Avec photos</label>
@@ -531,9 +538,10 @@ function vueOperations() {
     <div id="resultats" class="pile"></div>`;
   const form = $("#filtres");
   for (const [k, v] of Object.entries(f)) if (form[k]) form[k].type === "checkbox" ? (form[k].checked = v) : (form[k].value = v);
-  form.addEventListener("input", () => {
+  form.addEventListener("input", (e) => {
     for (const k of Object.keys(f)) f[k] = form[k].type === "checkbox" ? form[k].checked : form[k].value;
-    etat.rechercheLimite = 60; rendreResultats();
+    etat.rechercheLimite = 60;
+    if (e.target.name === "main") { f.sous = ""; vueOperations(); } else rendreResultats();
   });
   form.addEventListener("submit", (e) => e.preventDefault());
   $("#btn-reinit").addEventListener("click", () => { etat.filtres = filtresVides(); vueOperations(); });
@@ -573,6 +581,18 @@ function principalesDepense() {
   etat.operations.forEach((o) => o.kind === "depense" && o.main_category && set.add(o.main_category));
   return [...set].sort((a, b) => (STYLE_CAT[a] ? 0 : 1) - (STYLE_CAT[b] ? 0 : 1) || a.localeCompare(b, "fr"));
 }
+function sousDe(main) {
+  if (!main) return [];
+  return [...new Set(etat.operations.filter((o) => o.kind === "depense" && o.main_category === main && o.category).map((o) => o.category))].sort((a, b) => a.localeCompare(b, "fr"));
+}
+// Ouvre la recherche filtrée sur une catégorie (et éventuellement une sous-catégorie / une période)
+function voirCategorie(main, sous = "", du = "", au = "", wallet = "") {
+  etat.filtres = { ...filtresVides(), kind: "depense", main, sous, du, au, wallet };
+  etat.rechercheLimite = 60;
+  location.hash = "#/operations";
+}
+const isoJour = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
 function vueCategories() {
   const deps = etat.operations.filter((o) => o.kind === "depense");
   $("#vue").innerHTML = `
@@ -584,8 +604,9 @@ function vueCategories() {
           <summary style="display:flex;align-items:center;gap:.8rem;cursor:pointer;list-style:none;min-height:48px">${pastille(styleMain(m))}
             <span style="flex:1"><strong>${esc(m)}</strong><span class="aide" style="display:block">${sous.length} sous-catégorie${sous.length > 1 ? "s" : ""} · ${liste.length} opérations</span></span>
             <span class="num" style="font-weight:800">${court(liste.reduce((s, o) => s + Number(o.amount), 0))}</span></summary>
-          <div style="display:flex;flex-wrap:wrap;gap:.4rem;padding:.6rem 0 .2rem 3.6rem">
-            ${sous.map((s) => `<span class="badge b-neutre">${esc(s)} · ${court(liste.filter((o) => o.category === s).reduce((t, o) => t + Number(o.amount), 0))}</span>`).join("")}
+          <div style="display:flex;flex-wrap:wrap;gap:.4rem;padding:.6rem 0 .3rem 3.6rem">
+            <button class="pilule" type="button" data-voir-main="${esc(m)}" style="background:var(--primaire);border-color:var(--primaire);color:#fff">Voir les ${liste.length} opérations</button>
+            ${[...new Set([...sous, ...sousDe(m)])].map((s) => { const n = liste.filter((o) => o.category === s); return `<button class="pilule" type="button" data-voir-main="${esc(m)}" data-voir-sous="${esc(s)}">${esc(s)} <span class="aide num">${n.length} · ${court(n.reduce((t, o) => t + Number(o.amount), 0))}</span></button>`; }).join("")}
           </div>
         </details>`;
       }).join("")}
@@ -1001,6 +1022,16 @@ function vueCompte() {
   });
   $("#btn-deconnexion").addEventListener("click", deconnexion);
 }
+
+// Clic sur une catégorie (n'importe quelle vue) : voir toutes ses opérations
+$("#vue").addEventListener("click", (e) => {
+  const el = e.target.closest("[data-voir-main]");
+  if (el) voirCategorie(el.dataset.voirMain, el.dataset.voirSous || "");
+});
+$("#vue").addEventListener("keydown", (e) => {
+  const el = e.target.closest("[data-voir-main][role=button]");
+  if (el && e.key === "Enter") voirCategorie(el.dataset.voirMain);
+});
 
 // Fermer les feuilles en touchant le fond
 [dlg, dlgDetail].forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
