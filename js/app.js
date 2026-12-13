@@ -1,72 +1,115 @@
-// Al Montazah — application de suivi des dépenses (HTML/CSS/JS + Supabase)
+// Al Montazah — suivi des dépenses du chantier (HTML/CSS/JS + Supabase)
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_KEY, DEVISE } from "./config.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+const BUCKET = "justificatifs";
 
-// ---------- État ----------
+// ============ État ============
+const filtresVides = () => ({ wallet: "", kind: "", main: "", du: "", au: "", q: "", photos: false });
 const etat = {
-  session: null,
-  moi: null,            // ligne de la table members
-  portefeuilles: [],    // wallets
-  soldes: [],           // wallet_balances
-  categories: [],       // categories
-  operations: [],       // transactions (toutes)
-  membres: [],
-  filtres: { wallet: "", kind: "", main: "", du: "", au: "", q: "" },
-  page: 1,
+  session: null, moi: null,
+  portefeuilles: [], soldes: [], categories: [], operations: [], membres: [],
+  photos: new Map(),            // transaction_id -> [{id, path}]
+  accueilPf: "", accueilLimite: 40,
+  statsPf: "", statsMois: debutMois(new Date()),
+  filtres: filtresVides(), rechercheLimite: 60,
 };
-const PAR_PAGE = 50;
 const TYPES = { depense: "Dépense", entree: "Entrée", transfert: "Transfert", retrait: "Retrait" };
 
-// ---------- Utilitaires ----------
+// Icône + couleur de chaque catégorie principale
+const STYLE_CAT = {
+  "Construction": ["c-construction", "#b45309"],
+  "Électricité": ["c-electricite", "#ca8a04"],
+  "Eau": ["c-eau", "#0284c7"],
+  "Zellige": ["c-zellige", "#0f766e"],
+  "Factures & administratif": ["c-factures", "#be185d"],
+  "Fer (ferraillage)": ["c-fer", "#475569"],
+  "Gardien de nuit": ["c-gardien", "#3730a3"],
+  "Aluminium": ["c-aluminium", "#64748b"],
+  "Frais bancaires": ["c-banque", "#7c3aed"],
+  "Divers": ["c-divers", "#6b7280"],
+};
+const PALETTE_SUPP = ["#9333ea", "#15803d", "#c2410c", "#0e7490", "#a21caf", "#4d7c0f"];
+const GRADIENTS = [
+  "linear-gradient(135deg,#2563eb,#1e3a8a)", "linear-gradient(135deg,#7c3aed,#4c1d95)",
+  "linear-gradient(135deg,#0d9488,#115e59)", "linear-gradient(135deg,#ea580c,#9a3412)",
+  "linear-gradient(135deg,#db2777,#831843)", "linear-gradient(135deg,#0b7a55,#064e3b)",
+  "linear-gradient(135deg,#4f46e5,#312e81)", "linear-gradient(135deg,#475569,#1e293b)",
+];
+
+function styleCat(op) {
+  if (op.kind === "entree") return ["c-entree", "#0f7d45"];
+  if (op.kind === "transfert") return ["c-transfert", "#1c5fb4"];
+  if (op.kind === "retrait") return ["c-retrait", "#9a5b00"];
+  return styleMain(op.main_category);
+}
+function styleMain(main) {
+  if (STYLE_CAT[main]) return STYLE_CAT[main];
+  let h = 0; for (const c of String(main || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return ["c-divers", PALETTE_SUPP[h % PALETTE_SUPP.length]];
+}
+const pastille = ([ic, coul], petite = false) =>
+  `<span class="pastille${petite ? " petite" : ""}" style="background:${coul}" aria-hidden="true"><svg class="ic"><use href="#${ic}"/></svg></span>`;
+const icone = (id) => `<svg class="ic" aria-hidden="true"><use href="#${id}"/></svg>`;
+
+// ============ Utilitaires ============
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmt = new Intl.NumberFormat("fr-MA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const mad = (n) => `${fmt.format(Number(n) || 0)} ${DEVISE}`;
-const fmtDate = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const dateCourte = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "short", year: "numeric" });
+const nf = new Intl.NumberFormat("fr-MA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nf0 = new Intl.NumberFormat("fr-MA", { maximumFractionDigits: 0 });
+const mad = (n) => `${nf.format(Number(n) || 0)} ${DEVISE}`;
+const court = (n) => nf0.format(Math.round(Number(n) || 0));
+const fDateHeure = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const fHeure = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
+const fJourSem = new Intl.DateTimeFormat("fr-FR", { weekday: "long" });
+const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
+const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const peutModifier = (op) => estAdmin() || (etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
-
-function toast(msg) {
-  const t = $("#toast");
-  t.textContent = msg;
-  t.classList.add("visible");
-  clearTimeout(toast._t);
-  toast._t = setTimeout(() => t.classList.remove("visible"), 3200);
-}
+const peutModifier = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
+const estSortie = (o) => o.kind === "depense" || o.kind === "retrait";
+function debutMois(d) { return new Date(d.getFullYear(), d.getMonth(), 1); }
+function debutJour(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+function cleJour(d) { return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; }
 function localISO(d = new Date()) {
   const p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+function initiales(t) { return String(t || "?").trim().split(/\s+/).map((m) => m[0]).slice(0, 2).join("").toUpperCase(); }
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg; t.classList.add("visible");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("visible"), 3000);
+}
 function erreur(e) {
   console.error(e);
   const m = e?.message || String(e);
-  if (/row-level security|permission denied/i.test(m)) return "Action non autorisée pour votre compte.";
+  if (/row-level security|permission denied|Unauthorized/i.test(m)) return "Action non autorisée pour votre compte.";
   if (/Invalid login credentials/i.test(m)) return "E-mail ou mot de passe incorrect.";
   if (/Email not confirmed/i.test(m)) return "Adresse e-mail non confirmée : ouvrez le lien reçu par e-mail.";
+  if (/already been registered|already exists/i.test(m)) return "Cette adresse e-mail est déjà utilisée.";
   return m;
 }
-// Montant signé pour un portefeuille donné
+// Montant signé vu depuis un portefeuille (ou global si walletId vide)
 function signe(op, walletId) {
   const a = Number(op.amount);
   if (op.kind === "entree") return a;
-  if (op.kind === "transfert") return op.to_wallet_id === walletId ? a : -a;
+  if (op.kind === "transfert") return walletId ? (op.to_wallet_id === walletId ? a : -a) : 0;
   return -a;
 }
+const concerne = (op, wid) => !wid || op.wallet_id === wid || op.to_wallet_id === wid;
 
-// ---------- Authentification ----------
+// ============ Authentification ============
 async function demarrer() {
   const { data } = await sb.auth.getSession();
   etat.session = data.session;
   sb.auth.onAuthStateChange((_e, s) => {
     const avant = etat.session?.user?.id;
     etat.session = s;
-    // Différer pour ne pas appeler Supabase à l'intérieur du callback
-    if ((s?.user?.id) !== avant) setTimeout(() => (s ? entrer() : afficherAuth()), 0);
+    // Différer : ne pas appeler Supabase à l'intérieur du callback
+    if (s?.user?.id !== avant) setTimeout(() => (s ? entrer() : afficherAuth()), 0);
   });
   etat.session ? entrer() : afficherAuth();
 }
@@ -101,7 +144,7 @@ $("#form-premier").addEventListener("submit", async (e) => {
     localStorage.setItem("mz_nom_admin", f.nom.value.trim());
     if (!data.session) {
       msg.className = "msg ok";
-      msg.textContent = "Compte créé. Ouvrez le lien de confirmation reçu par e-mail, puis revenez ici pour vous connecter.";
+      msg.textContent = "Compte créé. Ouvrez le lien de confirmation reçu par e-mail, puis connectez-vous ci-dessous.";
       $("#form-connexion").hidden = false;
     }
   } catch (err) { msg.textContent = erreur(err); }
@@ -110,7 +153,6 @@ $("#form-premier").addEventListener("submit", async (e) => {
 
 async function entrer() {
   $("#ecran-auth").hidden = true;
-  // Première configuration : réclamer le rôle admin si aucun n'existe
   let { data: moi } = await sb.from("members").select("*").eq("user_id", etat.session.user.id).maybeSingle();
   if (!moi) {
     const { data: existe } = await sb.rpc("mz_admin_exists");
@@ -129,20 +171,19 @@ async function entrer() {
     return;
   }
   etat.moi = moi;
+  etat.accueilPf = moi.wallet_id ? String(moi.wallet_id) : "";
+  construireNav();
   $("#app").hidden = false;
-  $$("[data-admin]").forEach((el) => (el.hidden = !estAdmin()));
-  $("#btn-nouvelle").hidden = !estAdmin() && !moi.wallet_id;
   await charger();
   routeur();
 }
 
-// ---------- Données ----------
+// ============ Données ============
 async function chargerTout(table, select, ordre) {
-  // Supabase limite à 1000 lignes par requête : on pagine
   const lignes = [];
   for (let de = 0; ; de += 1000) {
     let q = sb.from(table).select(select).range(de, de + 999);
-    if (ordre) q = q.order(ordre, { ascending: false }).order("id", { ascending: false });
+    q = ordre ? q.order(ordre, { ascending: false }).order("id", { ascending: false }) : q.order("id");
     const { data, error } = await q;
     if (error) throw error;
     lignes.push(...data);
@@ -153,12 +194,13 @@ async function chargerTout(table, select, ordre) {
 
 async function charger() {
   try {
-    const [pf, soldes, cats, ops, membres] = await Promise.all([
+    const [pf, soldes, cats, ops, membres, photos] = await Promise.all([
       sb.from("wallets").select("*").order("name"),
       sb.from("wallet_balances").select("*"),
       sb.from("categories").select("*").order("main").order("name"),
       chargerTout("transactions", "*", "occurred_at"),
       sb.from("members").select("*").order("created_at"),
+      chargerTout("transaction_photos", "id,transaction_id,path", null),
     ]);
     for (const r of [pf, soldes, cats, membres]) if (r.error) throw r.error;
     etat.portefeuilles = pf.data;
@@ -166,136 +208,297 @@ async function charger() {
     etat.categories = cats.data;
     etat.operations = ops;
     etat.membres = membres.data;
-    const pfMoi = etat.moi.wallet_id ? ` · Portefeuille : ${nomPf(etat.moi.wallet_id)}` : "";
-    $("#sous-titre").textContent = `${etat.moi.display_name || etat.moi.email}${estAdmin() ? " · Administrateur" : ""}${pfMoi}`;
+    etat.photos = new Map();
+    photos.forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
+    $("#sous-titre").textContent = `${etat.moi.display_name || etat.moi.email}${etat.moi.wallet_id ? " · " + nomPf(etat.moi.wallet_id) : ""}${estAdmin() ? " · Admin" : ""}`;
   } catch (e) { toast(erreur(e)); }
 }
 
-// ---------- Routeur ----------
+// ============ Navigation ============
+const ROUTES = {
+  accueil: { titre: "Accueil", ic: "i-home", vue: () => vueAccueil() },
+  stats: { titre: "Statistiques", ic: "i-chart", vue: () => vueStats() },
+  portefeuilles: { titre: "Portefeuilles", ic: "i-wallet", vue: () => vuePortefeuilles() },
+  operations: { titre: "Recherche", ic: "i-search", vue: () => vueOperations() },
+  categories: { titre: "Catégories", ic: "i-tags", vue: () => vueCategories() },
+  admin: { titre: "Administration", ic: "i-users", vue: () => vueAdmin(), admin: true },
+  compte: { titre: "Mon compte", ic: "i-user", vue: () => vueCompte() },
+  plus: { titre: "Plus", ic: "i-more", vue: () => vuePlus() },
+};
+
+function construireNav() {
+  const peutSaisir = estAdmin() || !!etat.moi.wallet_id;
+  const lien = (r) => `<a href="#/${r}" data-route="${r}">${icone(ROUTES[r].ic)}<span>${ROUTES[r].titre}</span></a>`;
+  $("#nav").innerHTML = ["accueil", "stats", "portefeuilles", "operations", "categories", ...(estAdmin() ? ["admin"] : []), "compte"].map(lien).join("");
+  $("#nav-bas").innerHTML = `${lien("accueil")}${lien("stats")}
+    ${peutSaisir ? `<button class="fab" type="button" data-nouvelle aria-label="Nouvelle opération">${icone("i-plus")}</button>` : "<span></span>"}
+    ${lien("portefeuilles")}${lien("plus")}`;
+  $$("[data-nouvelle]").forEach((b) => { b.hidden = !peutSaisir; b.onclick = () => ouvrirEdition(); });
+}
+
 window.addEventListener("hashchange", routeur);
 function routeur() {
   if (!etat.moi) return;
-  const [, route = "tableau", param] = location.hash.split("/");
-  $$(".nav a").forEach((a) => a.classList.toggle("actif", a.getAttribute("href") === `#/${route}`));
-  const vues = { tableau: vueTableau, operations: vueOperations, admin: vueAdmin, compte: vueCompte };
-  (vues[route] && (route !== "admin" || estAdmin()) ? vues[route] : vueTableau)(param);
+  let route = location.hash.replace(/^#\/?/, "").split("/")[0] || "accueil";
+  if (!ROUTES[route] || (ROUTES[route].admin && !estAdmin())) route = "accueil";
+  const actif = ["operations", "categories", "admin", "compte"].includes(route) ? "plus" : route;
+  $$("[data-route]").forEach((a) => {
+    const courant = a.closest("#nav-bas") ? a.dataset.route === actif : a.dataset.route === route;
+    courant ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  });
+  $("#titre-page").textContent = ROUTES[route].titre;
+  $("#barre-actions").innerHTML = "";
+  ROUTES[route].vue();
   $("#vue").focus({ preventScroll: true });
 }
+const rafraichir = async () => { await charger(); routeur(); };
 
-// ---------- Vue : tableau de bord ----------
-function vueTableau() {
-  const ops = etat.operations;
-  const dep = ops.filter((o) => o.kind === "depense" || o.kind === "retrait");
-  const totalDep = dep.reduce((s, o) => s + Number(o.amount), 0);
-  const totalEnt = ops.filter((o) => o.kind === "entree").reduce((s, o) => s + Number(o.amount), 0);
-  const totalSolde = etat.soldes.reduce((s, w) => s + Number(w.balance), 0);
-  const debutMois = new Date(); debutMois.setDate(1); debutMois.setHours(0, 0, 0, 0);
-  const depMois = dep.filter((o) => new Date(o.occurred_at) >= debutMois).reduce((s, o) => s + Number(o.amount), 0);
+// ============ Composants ============
+function pillulesPf(courant, attr) {
+  return `<div class="filtre-bar" role="group" aria-label="Filtrer par portefeuille">
+    <button class="pilule" type="button" ${attr}="" aria-pressed="${!courant}">Tous</button>
+    ${etat.portefeuilles.filter((w) => w.is_active).map((w) => `<button class="pilule" type="button" ${attr}="${w.id}" aria-pressed="${String(w.id) === courant}">${esc(w.name)}</button>`).join("")}
+  </div>`;
+}
+
+function ligneOp(o, wid) {
+  const s = signe(o, wid);
+  const nbPhotos = etat.photos.get(o.id)?.length || 0;
+  const titre = o.kind === "transfert" ? `${esc(nomPf(o.wallet_id))} → ${esc(nomPf(o.to_wallet_id))}`
+    : o.kind === "depense" ? esc(o.category && o.category !== o.main_category ? o.category : o.main_category || "Dépense")
+    : TYPES[o.kind];
+  const sous = [
+    o.kind === "depense" && o.category && o.category !== o.main_category ? esc(o.main_category) : "",
+    o.kind !== "transfert" ? esc(nomPf(o.wallet_id)) : "Transfert",
+    o.notes ? `<bdi>${esc(o.notes.split("\n")[0])}</bdi>` : "",
+  ].filter(Boolean).join(" · ");
+  const classe = o.kind === "transfert" && !wid ? "neutre" : s < 0 ? "neg" : "pos";
+  const txt = o.kind === "transfert" && !wid ? mad(o.amount) : `${s < 0 ? "−" : "+"}${mad(Math.abs(s))}`;
+  return `<button class="op" type="button" data-op="${o.id}">
+    ${pastille(styleCat(o))}
+    <span class="op-txt"><strong>${titre}</strong><span>${nbPhotos ? icone("i-clip") + " " : ""}${sous}</span></span>
+    <span class="op-mt num ${classe}">${txt}<small>${fHeure.format(new Date(o.occurred_at))}</small></span>
+  </button>`;
+}
+
+function groupesParJour(ops, wid) {
+  if (!ops.length) return `<div class="carte vide">${icone("i-list")}Aucune opération pour l'instant.</div>`;
+  const w = wid ? Number(wid) : 0;
+  const groupes = [];
+  for (const o of ops) {
+    const d = new Date(o.occurred_at), k = cleJour(d);
+    let g = groupes[groupes.length - 1];
+    if (!g || g.k !== k) groupes.push((g = { k, d, ops: [] }));
+    g.ops.push(o);
+  }
+  return groupes.map((g) => {
+    const sorties = g.ops.filter((o) => estSortie(o) && (!w || o.wallet_id === w)).reduce((s, o) => s + Number(o.amount), 0);
+    const entrees = g.ops.reduce((s, o) => s + (w ? Math.max(0, signe(o, w)) : o.kind === "entree" ? Number(o.amount) : 0), 0);
+    return `<section class="jour">
+      <div class="jour-tete">
+        <span class="jour-num">${g.d.getDate()}</span>
+        <span class="jour-lib"><strong>${fJourSem.format(g.d)}</strong><span>${fMoisAn.format(g.d)}</span></span>
+        <span class="jour-tot num">${entrees ? `<span class="pos">+${court(entrees)}</span><br>` : ""}${sorties ? `<span class="neg">−${court(sorties)}</span>` : ""}</span>
+      </div>
+      ${g.ops.map((o) => ligneOp(o, w)).join("")}
+    </section>`;
+  }).join("");
+}
+
+function brancherOps(racine = $("#vue")) {
+  $$("[data-op]", racine).forEach((b) => b.addEventListener("click", () => ouvrirDetail(Number(b.dataset.op))));
+}
+
+// ============ Vue : Accueil ============
+function vueAccueil() {
+  const wid = etat.accueilPf ? Number(etat.accueilPf) : 0;
+  const ops = etat.operations.filter((o) => concerne(o, wid));
+  const maintenant = new Date(), auj = debutJour(maintenant);
+  const hier = new Date(auj); hier.setDate(hier.getDate() - 1);
+  const semaine = new Date(auj); semaine.setDate(semaine.getDate() - ((semaine.getDay() + 6) % 7));
+  const mois = debutMois(maintenant);
+  const sortiesDepuis = (de, a = null) => ops.filter((o) => estSortie(o) && (!wid || o.wallet_id === wid))
+    .filter((o) => { const d = new Date(o.occurred_at); return d >= de && (!a || d < a); })
+    .reduce((s, o) => s + Number(o.amount), 0);
+  const solde = wid ? Number(etat.soldes.find((s) => s.id === wid)?.balance || 0) : etat.soldes.reduce((s, w) => s + Number(w.balance), 0);
+  const entreesMois = ops.filter((o) => new Date(o.occurred_at) >= mois).reduce((s, o) => s + (wid ? Math.max(0, signe(o, wid)) : o.kind === "entree" ? Number(o.amount) : 0), 0);
 
   const parCat = {};
-  dep.forEach((o) => { const k = o.main_category || "Sans catégorie"; parCat[k] = (parCat[k] || 0) + Number(o.amount); });
-  const cats = Object.entries(parCat).sort((a, b) => b[1] - a[1]);
-  const maxCat = cats[0]?.[1] || 1;
-
-  const parMois = {};
-  dep.forEach((o) => { const d = new Date(o.occurred_at); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; parMois[k] = (parMois[k] || 0) + Number(o.amount); });
-  const mois = Object.entries(parMois).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 12);
-  const maxMois = Math.max(...mois.map((m) => m[1]), 1);
-  const nomMois = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
-
-  const soldes = [...etat.soldes].sort((a, b) => (b.id === etat.moi.wallet_id) - (a.id === etat.moi.wallet_id) || Number(b.balance) - Number(a.balance));
+  ops.filter((o) => o.kind === "depense" && new Date(o.occurred_at) >= mois && (!wid || o.wallet_id === wid))
+    .forEach((o) => (parCat[o.main_category] = (parCat[o.main_category] || 0) + Number(o.amount)));
+  const top = Object.entries(parCat).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const maxTop = top[0]?.[1] || 1;
 
   $("#vue").innerHTML = `
-    <section class="kpis">
-      <div class="carte kpi"><div class="lib">Dépenses totales</div><div class="val num">${mad(totalDep)}</div><div class="sous">${dep.length} opérations</div></div>
-      <div class="carte kpi"><div class="lib">Dépenses ce mois-ci</div><div class="val num">${mad(depMois)}</div><div class="sous">${nomMois.format(new Date())}</div></div>
-      <div class="carte kpi"><div class="lib">Entrées totales</div><div class="val num">${mad(totalEnt)}</div><div class="sous">Ajouts de solde</div></div>
-      <div class="carte kpi"><div class="lib">Solde disponible</div><div class="val num ${totalSolde < 0 ? "neg" : ""}">${mad(totalSolde)}</div><div class="sous">Tous portefeuilles</div></div>
-    </section>
-
-    <section class="carte">
-      <div class="carte-tete"><h2>Portefeuilles</h2><span class="aide">Cliquez sur un portefeuille pour voir ses opérations</span></div>
-      <div class="portefeuilles">
-        ${soldes.map((w) => `
-          <button class="pf ${w.id === etat.moi.wallet_id ? "mien" : ""} ${w.is_active ? "" : "inactif"}" data-pf="${w.id}" type="button">
-            <div class="nom"><span>${esc(w.name)}</span>${w.id === etat.moi.wallet_id ? '<span class="badge b-entree">Le mien</span>' : ""}</div>
-            <div class="solde num ${Number(w.balance) < 0 ? "neg" : ""}">${mad(w.balance)}</div>
-            <div class="det">Dépensé : <span class="num">${mad(w.total_depenses)}</span></div>
-          </button>`).join("")}
+    ${pillulesPf(etat.accueilPf, "data-accpf")}
+    <div class="accueil-grille">
+      <div class="pile">
+        <div class="tuiles" aria-label="Dépenses récentes">
+          <div class="tuile"><span>Aujourd'hui</span><strong class="num">${court(sortiesDepuis(auj))}</strong></div>
+          <div class="tuile"><span>Hier</span><strong class="num">${court(sortiesDepuis(hier, auj))}</strong></div>
+          <div class="tuile"><span>Cette semaine</span><strong class="num">${court(sortiesDepuis(semaine))}</strong></div>
+        </div>
+        <div class="carte solde-principal">
+          <div class="lib">${wid ? `Solde · ${esc(nomPf(wid))}` : "Solde total"}</div>
+          <div class="val num">${nf.format(solde)}<small>${DEVISE}</small></div>
+          <div class="det"><span>Ce mois : <strong class="pos num">+${court(entreesMois)}</strong></span><span><strong class="neg num">−${court(sortiesDepuis(mois))}</strong></span></div>
+        </div>
+        <div class="pile">${groupesParJour(ops.slice(0, etat.accueilLimite), wid)}</div>
+        ${ops.length > etat.accueilLimite ? `<button class="btn" type="button" id="plus-ops">Afficher plus (${ops.length - etat.accueilLimite} restantes)</button>` : ""}
       </div>
-    </section>
+      <aside>
+        <section class="carte">
+          <div class="carte-tete"><h2>Ce mois-ci</h2><a href="#/stats">Détails</a></div>
+          ${top.length ? top.map(([k, v]) => `
+            <div class="cat-ligne">${pastille(styleMain(k), true)}<div class="corps"><div class="haut"><span>${esc(k)}</span><span class="num">${court(v)}</span></div>
+            <div class="piste"><div class="rempli" style="width:${(v / maxTop) * 100}%;background:${styleMain(k)[1]}"></div></div></div></div>`).join("")
+            : '<p class="aide">Aucune dépense ce mois-ci.</p>'}
+        </section>
+      </aside>
+    </div>`;
+  $$("[data-accpf]").forEach((b) => b.addEventListener("click", () => { etat.accueilPf = b.dataset.accpf; etat.accueilLimite = 40; vueAccueil(); }));
+  $("#plus-ops")?.addEventListener("click", () => { etat.accueilLimite += 60; vueAccueil(); });
+  brancherOps();
+}
 
-    <div class="grille-2col">
-      <section class="carte">
-        <div class="carte-tete"><h2>Dépenses par catégorie</h2></div>
-        <div class="barres">
-          ${cats.map(([k, v]) => `
-            <div class="barre"><span>${esc(k)}</span><div class="piste"><div class="rempli" style="width:${(v / maxCat) * 100}%"></div></div><span class="num">${mad(v)}</span></div>`).join("") || '<p class="vide">Aucune dépense</p>'}
-        </div>
-      </section>
-      <section class="carte">
-        <div class="carte-tete"><h2>Dépenses par mois</h2><span class="aide">12 derniers mois actifs</span></div>
-        <div class="barres">
-          ${mois.map(([k, v]) => `
-            <div class="barre"><span>${nomMois.format(new Date(k + "-01T12:00"))}</span><div class="piste"><div class="rempli" style="width:${(v / maxMois) * 100}%"></div></div><span class="num">${mad(v)}</span></div>`).join("") || '<p class="vide">Aucune dépense</p>'}
-        </div>
-      </section>
+// ============ Vue : Statistiques ============
+function vueStats() {
+  const wid = etat.statsPf ? Number(etat.statsPf) : 0;
+  const m0 = etat.statsMois, m1 = new Date(m0.getFullYear(), m0.getMonth() + 1, 1), mPrec = new Date(m0.getFullYear(), m0.getMonth() - 1, 1);
+  const deps = etat.operations.filter((o) => o.kind === "depense" && (!wid || o.wallet_id === wid));
+  const dans = (o, a, b) => { const d = new Date(o.occurred_at); return d >= a && d < b; };
+  const somme = (liste) => liste.reduce((s, o) => s + Number(o.amount), 0);
+  const duMois = deps.filter((o) => dans(o, m0, m1)), prec = deps.filter((o) => dans(o, mPrec, m0));
+  const total = somme(duMois), totalPrec = somme(prec);
+  const parCat = (liste) => liste.reduce((acc, o) => ((acc[o.main_category || "Divers"] = (acc[o.main_category || "Divers"] || 0) + Number(o.amount)), acc), {});
+  const cats = Object.entries(parCat(duMois)).sort((a, b) => b[1] - a[1]);
+  const catsPrec = parCat(prec);
+  const tousCats = Object.entries(parCat(deps)).sort((a, b) => b[1] - a[1]);
+  const totalGlobal = somme(deps);
+
+  let acc = 0;
+  const segments = cats.map(([k, v]) => { const de = acc; acc += (v / (total || 1)) * 360; return `${styleMain(k)[1]} ${de}deg ${acc}deg`; });
+  const fond = segments.length ? `conic-gradient(${segments.join(",")})` : "conic-gradient(#e5ebe8 0 360deg)";
+
+  const auj = new Date();
+  const moisListe = [];
+  for (let i = 11; i >= 0; i--) moisListe.push(new Date(auj.getFullYear(), auj.getMonth() - i, 1));
+  const valMois = moisListe.map((d) => somme(deps.filter((o) => dans(o, d, new Date(d.getFullYear(), d.getMonth() + 1, 1)))));
+  const maxMois = Math.max(...valMois, 1);
+  const evol = (v, p) => {
+    if (!p) return v ? "Nouveau ce mois" : "";
+    const pct = ((v - p) / p) * 100;
+    return `<span class="${pct > 0 ? "evol-hausse" : "evol-baisse"}">${pct > 0 ? "+" : ""}${pct.toFixed(0)} %</span> vs mois préc.`;
+  };
+
+  $("#vue").innerHTML = `
+    ${pillulesPf(etat.statsPf, "data-stpf")}
+    <div class="mois-nav">
+      <button class="btn-icone" type="button" id="m-prec" aria-label="Mois précédent">${icone("i-chev-l")}</button>
+      <strong>${fMoisAn.format(m0)}</strong>
+      <button class="btn-icone" type="button" id="m-suiv" aria-label="Mois suivant" ${m1 > auj ? "disabled" : ""}>${icone("i-chev")}</button>
     </div>
+    <div class="stats-grille">
+      <section class="carte">
+        <div class="donut-zone">
+          <div class="donut" style="background:${fond}" role="img" aria-label="Répartition des dépenses du mois par catégorie">
+            <div class="donut-centre"><div><small>Dépensé</small><strong class="num">${court(total)}</strong></div></div>
+          </div>
+          <div>
+            <p class="aide">Total du mois</p>
+            <p style="font-size:1.45rem;font-weight:800" class="num">${mad(total)}</p>
+            <p class="aide">${evol(total, totalPrec)}</p>
+            <p class="aide" style="margin-top:.4rem">${duMois.length} dépense${duMois.length > 1 ? "s" : ""}</p>
+          </div>
+        </div>
+        <div style="margin-top:1rem">
+          ${cats.map(([k, v]) => `
+            <div class="cat-ligne">${pastille(styleMain(k))}
+              <div class="corps">
+                <div class="haut"><span>${esc(k)}</span><span class="num">${mad(v)}</span></div>
+                <div class="piste"><div class="rempli" style="width:${(v / (total || 1)) * 100}%;background:${styleMain(k)[1]}"></div></div>
+                <div class="bas"><span>${((v / (total || 1)) * 100).toFixed(1)} % du mois</span><span>${evol(v, catsPrec[k] || 0)}</span></div>
+              </div>
+            </div>`).join("") || `<p class="vide">${icone("i-chart")}Aucune dépense ce mois-ci.</p>`}
+        </div>
+      </section>
+      <div class="pile">
+        <section class="carte">
+          <div class="carte-tete"><h2>12 derniers mois</h2></div>
+          <div class="barres-mois">
+            ${moisListe.map((d, i) => `<button type="button" data-mois="${d.getFullYear()}-${d.getMonth()}" aria-pressed="${d.getTime() === m0.getTime()}" title="${fMoisAn.format(d)} : ${mad(valMois[i])}" aria-label="${fMoisAn.format(d)} : ${mad(valMois[i])}">
+              <span class="b" style="height:${(valMois[i] / maxMois) * 100}%"></span><span>${fMoisCourt.format(d).replace(".", "")}</span></button>`).join("")}
+          </div>
+        </section>
+        <section class="carte">
+          <div class="carte-tete"><h2>Depuis le début</h2><span class="num" style="font-weight:800">${mad(totalGlobal)}</span></div>
+          ${tousCats.map(([k, v]) => `
+            <div class="cat-ligne">${pastille(styleMain(k), true)}<div class="corps"><div class="haut"><span>${esc(k)}</span><span class="num">${court(v)}</span></div>
+            <div class="piste"><div class="rempli" style="width:${(v / (tousCats[0][1] || 1)) * 100}%;background:${styleMain(k)[1]}"></div></div></div></div>`).join("")}
+        </section>
+      </div>
+    </div>`;
+  $$("[data-stpf]").forEach((b) => b.addEventListener("click", () => { etat.statsPf = b.dataset.stpf; vueStats(); }));
+  $("#m-prec").addEventListener("click", () => { etat.statsMois = mPrec; vueStats(); });
+  $("#m-suiv").addEventListener("click", () => { etat.statsMois = m1; vueStats(); });
+  $$("[data-mois]").forEach((b) => b.addEventListener("click", () => { const [a, m] = b.dataset.mois.split("-").map(Number); etat.statsMois = new Date(a, m, 1); vueStats(); }));
+}
 
-    <section class="carte">
-      <div class="carte-tete"><h2>Dernières opérations</h2><a href="#/operations">Tout voir →</a></div>
-      ${tableOps(ops.slice(0, 10))}
-    </section>`;
-
+// ============ Vue : Portefeuilles ============
+function vuePortefeuilles() {
+  const solde = (id) => Number(etat.soldes.find((s) => s.id === id)?.balance || 0);
+  const total = etat.soldes.reduce((s, w) => s + Number(w.balance), 0);
+  const mois = debutMois(new Date());
+  const liste = [...etat.portefeuilles].sort((a, b) => (b.id === etat.moi.wallet_id) - (a.id === etat.moi.wallet_id) || (b.is_active - a.is_active) || solde(b.id) - solde(a.id));
+  $("#vue").innerHTML = `
+    <div class="total-pf"><div class="lib">Solde total</div><div class="val num">${nf.format(total)} <small style="font-size:1rem;color:var(--doux)">${DEVISE}</small></div></div>
+    <div class="pf-grille">
+      ${liste.map((w) => {
+        const depMois = etat.operations.filter((o) => estSortie(o) && o.wallet_id === w.id && new Date(o.occurred_at) >= mois).reduce((t, o) => t + Number(o.amount), 0);
+        const membres = etat.membres.filter((m) => m.wallet_id === w.id).map((m) => m.display_name || m.email.split("@")[0]);
+        return `<button class="pf-carte ${w.is_active ? "" : "inactif"}" type="button" data-pf="${w.id}" style="background:${GRADIENTS[w.id % GRADIENTS.length]}">
+          <div class="pf-haut"><span class="av">${esc(initiales(w.name))}</span><strong>${esc(w.name)}</strong>${w.id === etat.moi.wallet_id ? '<span class="badge">Le mien</span>' : !w.is_active ? '<span class="badge">Inactif</span>' : ""}</div>
+          <div><div class="pf-solde num">${nf.format(solde(w.id))}<small>${DEVISE}</small></div><div style="font-size:.8rem;opacity:.85">Solde disponible</div></div>
+          <div class="pf-bas"><span>Ce mois : −${court(depMois)}</span><span>${membres.length ? esc(membres.join(", ")) : "Aucun membre"}</span></div>
+        </button>`;
+      }).join("")}
+    </div>`;
   $$("[data-pf]").forEach((b) => b.addEventListener("click", () => {
-    etat.filtres = { wallet: b.dataset.pf, kind: "", main: "", du: "", au: "", q: "" };
-    etat.page = 1;
+    etat.filtres = { ...filtresVides(), wallet: b.dataset.pf };
+    etat.rechercheLimite = 60;
     location.hash = "#/operations";
   }));
-  brancherLignes();
 }
 
-function tableOps(ops, walletFiltre) {
-  if (!ops.length) return '<p class="vide">Aucune opération</p>';
-  return `<div class="table-wrap"><table>
-    <thead><tr><th>Date</th><th>Type</th><th>Portefeuille</th><th class="col-cachee">Catégorie</th><th class="col-cachee">Notes</th><th class="montant">Montant</th></tr></thead>
-    <tbody>${ops.map((o) => {
-      const s = walletFiltre ? signe(o, walletFiltre) : (o.kind === "entree" ? Number(o.amount) : o.kind === "transfert" ? null : -Number(o.amount));
-      const pf = o.kind === "transfert" ? `${esc(nomPf(o.wallet_id))} → ${esc(nomPf(o.to_wallet_id))}` : esc(nomPf(o.wallet_id));
-      const cat = o.kind === "depense" ? `${esc(o.main_category || "")}${o.category && o.category !== o.main_category ? ` · <span class="aide">${esc(o.category)}</span>` : ""}` : "";
-      return `<tr class="${peutModifier(o) ? "cliquable" : ""}" data-op="${o.id}" ${peutModifier(o) ? 'tabindex="0" title="Modifier"' : ""}>
-        <td class="num">${fmtDate.format(new Date(o.occurred_at))}</td>
-        <td><span class="badge b-${o.kind}">${TYPES[o.kind]}</span></td>
-        <td>${pf}</td>
-        <td class="col-cachee">${cat}</td>
-        <td class="col-cachee"><div class="note" dir="auto">${esc(o.notes)}</div></td>
-        <td class="montant num ${s == null ? "" : s < 0 ? "neg" : "pos"}">${s == null ? mad(o.amount) : (s > 0 ? "+" : "−") + mad(Math.abs(s))}</td>
-      </tr>`;
-    }).join("")}</tbody></table></div>`;
+// ============ Vue : Plus ============
+function vuePlus() {
+  const item = (href, ic, coul, titre, sous) => `<a href="${href}"><span class="ic-boite" style="background:${coul}1f;color:${coul}">${icone(ic)}</span><span><strong style="display:block">${titre}</strong><span class="aide">${sous}</span></span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></a>`;
+  $("#vue").innerHTML = `
+    <nav class="carte menu" aria-label="Plus d'options">
+      ${item("#/operations", "i-search", "#1c5fb4", "Recherche et export", "Filtrer toutes les opérations, exporter en CSV")}
+      ${item("#/categories", "i-tags", "#0b7a55", "Catégories", "Catégories et sous-catégories de dépenses")}
+      ${estAdmin() ? item("#/admin", "i-users", "#7c3aed", "Administration", "Membres, accès et portefeuilles") : ""}
+    </nav>
+    <nav class="carte menu" aria-label="Compte">
+      ${item("#/compte", "i-user", "#b45309", "Mon compte", esc(etat.moi.email))}
+      <button type="button" id="plus-deco"><span class="ic-boite" style="background:#c628281f;color:#c62828">${icone("i-logout")}</span><strong>Se déconnecter</strong></button>
+    </nav>`;
+  $("#plus-deco").addEventListener("click", deconnexion);
 }
+async function deconnexion() { await sb.auth.signOut(); etat.moi = null; location.hash = ""; }
 
-function brancherLignes() {
-  $$("tr[data-op].cliquable").forEach((tr) => {
-    const ouvrir = () => ouvrirOperation(etat.operations.find((o) => o.id === Number(tr.dataset.op)));
-    tr.addEventListener("click", ouvrir);
-    tr.addEventListener("keydown", (e) => { if (e.key === "Enter") ouvrir(); });
-  });
-}
-
-// ---------- Vue : opérations ----------
+// ============ Vue : Recherche ============
 function opsFiltrees() {
-  const f = etat.filtres;
-  const wid = f.wallet ? Number(f.wallet) : null;
-  const du = f.du ? new Date(f.du + "T00:00") : null;
-  const au = f.au ? new Date(f.au + "T23:59:59") : null;
+  const f = etat.filtres, wid = f.wallet ? Number(f.wallet) : 0;
+  const du = f.du ? new Date(f.du + "T00:00") : null, au = f.au ? new Date(f.au + "T23:59:59") : null;
   const q = f.q.trim().toLowerCase();
   return etat.operations.filter((o) => {
-    if (wid && o.wallet_id !== wid && o.to_wallet_id !== wid) return false;
+    if (!concerne(o, wid)) return false;
     if (f.kind && o.kind !== f.kind) return false;
     if (f.main && o.main_category !== f.main) return false;
+    if (f.photos && !etat.photos.get(o.id)?.length) return false;
     const d = new Date(o.occurred_at);
-    if (du && d < du) return false;
-    if (au && d > au) return false;
+    if ((du && d < du) || (au && d > au)) return false;
     if (q && !`${o.notes ?? ""} ${o.category ?? ""} ${o.main_category ?? ""} ${o.amount}`.toLowerCase().includes(q)) return false;
     return true;
   });
@@ -304,230 +507,393 @@ function opsFiltrees() {
 function vueOperations() {
   const f = etat.filtres;
   const principales = [...new Set(etat.operations.map((o) => o.main_category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  $("#barre-actions").innerHTML = `<button class="btn-icone" type="button" id="btn-csv" aria-label="Exporter en CSV" title="Exporter en CSV">${icone("i-download")}</button>`;
   $("#vue").innerHTML = `
     <section class="carte">
-      <div class="carte-tete"><h1>Opérations</h1>
-        <div class="actions"><button class="btn btn-petit" id="btn-reinit" type="button">Réinitialiser</button><button class="btn btn-petit" id="btn-csv" type="button">Exporter (CSV)</button></div>
-      </div>
-      <form class="filtres" id="filtres">
-        <label>Portefeuille<select name="wallet"><option value="">Tous</option>${etat.portefeuilles.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label>
-        <label>Type<select name="kind"><option value="">Tous</option>${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
-        <label>Catégorie<select name="main"><option value="">Toutes</option>${principales.map((c) => `<option>${esc(c)}</option>`).join("")}</select></label>
-        <label>Du<input type="date" name="du"></label>
-        <label>Au<input type="date" name="au"></label>
-        <label>Recherche<input type="search" name="q" placeholder="Notes, montant…" dir="auto"></label>
+      <form class="filtres" id="filtres" role="search">
+        <label class="champ large">Recherche<input type="search" name="q" placeholder="Notes, montant, catégorie…" dir="auto"></label>
+        <label class="champ">Portefeuille<select name="wallet"><option value="">Tous</option>${etat.portefeuilles.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label>
+        <label class="champ">Type<select name="kind"><option value="">Tous</option>${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
+        <label class="champ">Catégorie<select name="main"><option value="">Toutes</option>${principales.map((c) => `<option>${esc(c)}</option>`).join("")}</select></label>
+        <label class="champ">Du<input type="date" name="du"></label>
+        <label class="champ">Au<input type="date" name="au"></label>
+        <label class="champ" style="flex-direction:row;align-items:center;gap:.5rem;min-height:46px;align-self:end"><input type="checkbox" name="photos" style="width:22px;min-height:22px">Avec photos</label>
       </form>
+      <div style="display:flex;gap:.5rem;margin-top:.75rem"><button class="btn btn-petit" id="btn-reinit" type="button">Réinitialiser</button></div>
     </section>
-    <section class="carte" id="resultats"></section>`;
+    <div id="resultats" class="pile"></div>`;
   const form = $("#filtres");
-  for (const [k, v] of Object.entries(f)) if (form[k]) form[k].value = v;
+  for (const [k, v] of Object.entries(f)) if (form[k]) form[k].type === "checkbox" ? (form[k].checked = v) : (form[k].value = v);
   form.addEventListener("input", () => {
-    for (const k of Object.keys(f)) f[k] = form[k].value;
-    etat.page = 1;
-    rendreResultats();
+    for (const k of Object.keys(f)) f[k] = form[k].type === "checkbox" ? form[k].checked : form[k].value;
+    etat.rechercheLimite = 60; rendreResultats();
   });
-  $("#btn-reinit").addEventListener("click", () => { etat.filtres = { wallet: "", kind: "", main: "", du: "", au: "", q: "" }; etat.page = 1; vueOperations(); });
+  form.addEventListener("submit", (e) => e.preventDefault());
+  $("#btn-reinit").addEventListener("click", () => { etat.filtres = filtresVides(); vueOperations(); });
   $("#btn-csv").addEventListener("click", exporterCSV);
   rendreResultats();
 }
 
 function rendreResultats() {
-  const ops = opsFiltrees();
-  const wid = etat.filtres.wallet ? Number(etat.filtres.wallet) : null;
-  const pages = Math.max(1, Math.ceil(ops.length / PAR_PAGE));
-  etat.page = Math.min(etat.page, pages);
-  const tranche = ops.slice((etat.page - 1) * PAR_PAGE, etat.page * PAR_PAGE);
-  const dep = ops.filter((o) => o.kind === "depense" || o.kind === "retrait").reduce((s, o) => s + Number(o.amount), 0);
-  const ent = ops.filter((o) => o.kind === "entree").reduce((s, o) => s + Number(o.amount), 0);
-  const net = wid ? ops.reduce((s, o) => s + signe(o, wid), 0) : null;
+  const ops = opsFiltrees(), wid = etat.filtres.wallet ? Number(etat.filtres.wallet) : 0;
+  const dep = ops.filter((o) => estSortie(o) && (!wid || o.wallet_id === wid)).reduce((s, o) => s + Number(o.amount), 0);
+  const ent = ops.reduce((s, o) => s + (wid ? Math.max(0, signe(o, wid)) : o.kind === "entree" ? Number(o.amount) : 0), 0);
   $("#resultats").innerHTML = `
-    <div class="carte-tete"><h2>${ops.length} opération${ops.length > 1 ? "s" : ""}</h2>
-      <span class="aide">Dépenses : <strong class="num">${mad(dep)}</strong> · Entrées : <strong class="num">${mad(ent)}</strong>${net != null ? ` · Mouvement net : <strong class="num ${net < 0 ? "neg" : "pos"}">${mad(net)}</strong>` : ""}</span>
-    </div>
-    ${tableOps(tranche, wid)}
-    <div class="pied-table"><span>Page ${etat.page} / ${pages}</span>
-      <span class="actions"><button class="btn btn-petit" data-p="-1" ${etat.page <= 1 ? "disabled" : ""}>← Précédent</button><button class="btn btn-petit" data-p="1" ${etat.page >= pages ? "disabled" : ""}>Suivant →</button></span>
-    </div>`;
-  $$("[data-p]").forEach((b) => b.addEventListener("click", () => { etat.page += Number(b.dataset.p); rendreResultats(); $("#resultats").scrollIntoView({ behavior: "smooth" }); }));
-  brancherLignes();
+    <div class="section-titre"><h2>${ops.length} opération${ops.length > 1 ? "s" : ""}</h2>
+      <span class="aide num"><span class="pos">+${court(ent)}</span> · <span class="neg">−${court(dep)}</span></span></div>
+    ${groupesParJour(ops.slice(0, etat.rechercheLimite), wid)}
+    ${ops.length > etat.rechercheLimite ? `<button class="btn" type="button" id="plus-res">Afficher plus (${ops.length - etat.rechercheLimite} restantes)</button>` : ""}`;
+  $("#plus-res")?.addEventListener("click", () => { etat.rechercheLimite += 100; rendreResultats(); });
+  brancherOps($("#resultats"));
 }
 
 function exporterCSV() {
-  const ops = opsFiltrees();
-  const lignes = [["Date", "Type", "Portefeuille", "Vers", "Catégorie principale", "Sous-catégorie", "Montant", "Notes"]];
-  ops.forEach((o) => lignes.push([
+  const lignes = [["Date", "Type", "Portefeuille", "Vers", "Catégorie principale", "Sous-catégorie", "Montant", "Notes", "Photos"]];
+  opsFiltrees().forEach((o) => lignes.push([
     new Date(o.occurred_at).toLocaleString("fr-FR"), TYPES[o.kind], nomPf(o.wallet_id), o.to_wallet_id ? nomPf(o.to_wallet_id) : "",
-    o.main_category ?? "", o.category ?? "", String(o.amount).replace(".", ","), (o.notes ?? "").replace(/\r?\n/g, " "),
+    o.main_category ?? "", o.category ?? "", String(o.amount).replace(".", ","), (o.notes ?? "").replace(/\r?\n/g, " "), etat.photos.get(o.id)?.length || 0,
   ]));
   const csv = "﻿" + lignes.map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   a.download = `al-montazah-operations-${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  a.click(); URL.revokeObjectURL(a.href);
 }
 
-// ---------- Fenêtre opération ----------
+// ============ Vue : Catégories ============
+function principalesDepense() {
+  const set = new Set(etat.categories.map((c) => c.main).filter((m) => !["Retrait", "Ajout de solde"].includes(m)));
+  etat.operations.forEach((o) => o.kind === "depense" && o.main_category && set.add(o.main_category));
+  return [...set].sort((a, b) => (STYLE_CAT[a] ? 0 : 1) - (STYLE_CAT[b] ? 0 : 1) || a.localeCompare(b, "fr"));
+}
+function vueCategories() {
+  const deps = etat.operations.filter((o) => o.kind === "depense");
+  $("#vue").innerHTML = `
+    <section class="carte">
+      ${principalesDepense().map((m) => {
+        const sous = [...new Set(etat.categories.filter((c) => c.main === m).map((c) => c.name))];
+        const liste = deps.filter((o) => o.main_category === m);
+        return `<details class="cat-ligne" style="display:block">
+          <summary style="display:flex;align-items:center;gap:.8rem;cursor:pointer;list-style:none;min-height:48px">${pastille(styleMain(m))}
+            <span style="flex:1"><strong>${esc(m)}</strong><span class="aide" style="display:block">${sous.length} sous-catégorie${sous.length > 1 ? "s" : ""} · ${liste.length} opérations</span></span>
+            <span class="num" style="font-weight:800">${court(liste.reduce((s, o) => s + Number(o.amount), 0))}</span></summary>
+          <div style="display:flex;flex-wrap:wrap;gap:.4rem;padding:.6rem 0 .2rem 3.6rem">
+            ${sous.map((s) => `<span class="badge b-neutre">${esc(s)} · ${court(liste.filter((o) => o.category === s).reduce((t, o) => t + Number(o.amount), 0))}</span>`).join("")}
+          </div>
+        </details>`;
+      }).join("")}
+    </section>
+    <section class="carte">
+      <h2 style="margin-bottom:.75rem">Ajouter une catégorie</h2>
+      <form id="form-cat" class="grille2">
+        <label class="champ">Catégorie principale<input name="main" list="dl-main" required></label>
+        <label class="champ">Sous-catégorie<input name="name" required></label>
+        <datalist id="dl-main">${principalesDepense().map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
+        <button class="btn btn-principal" type="submit">Ajouter</button>
+      </form>
+    </section>`;
+  $("#form-cat").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const { error } = await sb.from("categories").insert({ main: e.target.main.value.trim(), name: e.target.name.value.trim() });
+    if (error) return toast(erreur(error));
+    toast("Catégorie ajoutée"); await rafraichir();
+  });
+}
+
+// ============ Détail d'une opération ============
+const dlgDetail = $("#dlg-detail");
+async function ouvrirDetail(id) {
+  const o = etat.operations.find((x) => x.id === id);
+  if (!o) return;
+  const s = signe(o, 0);
+  const auteur = etat.membres.find((m) => m.user_id === o.created_by);
+  const photos = etat.photos.get(o.id) || [];
+  const lignes = [
+    ["Type", `<span class="badge b-${o.kind}">${TYPES[o.kind]}</span>`],
+    [o.kind === "transfert" ? "De" : "Portefeuille", esc(nomPf(o.wallet_id))],
+    o.kind === "transfert" ? ["Vers", esc(nomPf(o.to_wallet_id))] : null,
+    o.kind === "depense" ? ["Catégorie", esc(o.main_category || "—")] : null,
+    o.kind === "depense" && o.category && o.category !== o.main_category ? ["Sous-catégorie", esc(o.category)] : null,
+    ["Date", esc(fDateHeure.format(new Date(o.occurred_at)))],
+    auteur ? ["Saisi par", esc(auteur.display_name || auteur.email)] : null,
+  ].filter(Boolean);
+  dlgDetail.innerHTML = `
+    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="det-titre">Détail</h2><span class="espace-ic"></span></div>
+    <div class="feuille-corps pile">
+      <div class="det-entete">${pastille(styleCat(o))}
+        <div class="det-montant num ${o.kind === "transfert" ? "neutre" : s < 0 ? "neg" : "pos"}">${o.kind === "transfert" ? "" : s < 0 ? "−" : "+"}${mad(o.amount)}</div>
+      </div>
+      <dl class="det-liste">${lignes.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
+      ${o.notes ? `<div class="det-notes" dir="auto">${esc(o.notes)}</div>` : ""}
+      ${photos.length ? `<div><p class="champ-titre">Photos (${photos.length})</p><div class="photos" id="det-photos">${photos.map((p) => `<div class="photo"><img data-path="${esc(p.path)}" alt="Justificatif"></div>`).join("")}</div></div>` : ""}
+    </div>
+    <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Fermer</button>
+      ${peutModifier(o) ? `<button class="btn btn-principal" type="button" id="det-modifier">${icone("i-edit")}Modifier</button>` : ""}</div>`;
+  $$("[data-fermer]", dlgDetail).forEach((b) => b.addEventListener("click", () => dlgDetail.close()));
+  $("#det-modifier")?.addEventListener("click", () => { dlgDetail.close(); ouvrirEdition(o); });
+  dlgDetail.showModal();
+  if (photos.length) await afficherVignettes($("#det-photos"), photos.map((p) => p.path));
+}
+
+async function urlsSignees(paths) {
+  if (!paths.length) return {};
+  const { data, error } = await sb.storage.from(BUCKET).createSignedUrls(paths, 3600);
+  if (error) { toast(erreur(error)); return {}; }
+  return Object.fromEntries(data.filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
+}
+async function afficherVignettes(racine, paths) {
+  const urls = await urlsSignees(paths);
+  $$("img[data-path]", racine).forEach((img) => {
+    const u = urls[img.dataset.path];
+    if (!u) return;
+    img.src = u;
+    img.addEventListener("click", () => voirPhoto(u));
+  });
+}
+const dlgPhoto = $("#dlg-photo");
+function voirPhoto(url) { $("img", dlgPhoto).src = url; dlgPhoto.showModal(); }
+$("[data-fermer]", dlgPhoto).addEventListener("click", () => dlgPhoto.close());
+dlgPhoto.addEventListener("click", (e) => { if (e.target === dlgPhoto) dlgPhoto.close(); });
+
+// ============ Édition d'une opération ============
 const dlg = $("#dlg-op"), formOp = $("#form-op");
 let opEnCours = null;
+let photosNouvelles = [];   // {file, url}
+let photosASupprimer = [];  // {id, path}
 
-function remplirSelectPf(select, { seulementMien = false, inclureVide = false } = {}) {
+function remplirSelectPf(select, { seulementMien = false, vide = false } = {}) {
   const liste = etat.portefeuilles.filter((w) => w.is_active || (opEnCours && [opEnCours.wallet_id, opEnCours.to_wallet_id].includes(w.id)));
   const choix = seulementMien ? liste.filter((w) => w.id === etat.moi.wallet_id) : liste;
-  select.innerHTML = (inclureVide ? '<option value="">— Choisir —</option>' : "") + choix.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join("");
+  select.innerHTML = (vide ? '<option value="">— Choisir —</option>' : "") + choix.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join("");
 }
 
+function rendreGrilleCats(selection) {
+  const mains = principalesDepense();
+  if (selection && !mains.includes(selection)) mains.push(selection);
+  $("#grille-cats").innerHTML = mains.map((m) => `<button type="button" class="cat-choix" role="radio" aria-checked="${m === selection}" data-main="${esc(m)}">${pastille(styleMain(m), true)}<span>${esc(m)}</span></button>`).join("")
+    + `<button type="button" class="cat-choix" role="radio" aria-checked="false" data-main="__nouvelle">${pastille(["i-plus", "#94a3b8"], true)}<span>Nouvelle</span></button>`;
+  $$("#grille-cats [data-main]").forEach((b) => b.addEventListener("click", () => choisirCat(b.dataset.main)));
+}
+function choisirCat(main) {
+  $$("#grille-cats [data-main]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.main === main)));
+  const nouvelle = main === "__nouvelle";
+  $("#champ-nouvelle-cat").hidden = !nouvelle;
+  formOp.main_category.value = nouvelle ? "" : main;
+  if (nouvelle) formOp.nouvelle_cat.focus();
+  majSousCategories();
+}
 function majSousCategories() {
-  const main = formOp.main_category.value.trim();
-  const sous = etat.categories.filter((c) => !main || c.main === main).map((c) => c.name);
+  const main = formOp.main_category.value || formOp.nouvelle_cat.value.trim();
+  const sous = etat.categories.filter((c) => c.main === main).map((c) => c.name);
   $("#liste-sous").innerHTML = [...new Set(sous)].map((n) => `<option value="${esc(n)}">`).join("");
 }
-
 function majTypeOp() {
   const kind = formOp.kind.value;
   $$("[data-pour]", formOp).forEach((el) => (el.hidden = el.dataset.pour !== kind));
-  formOp.to_wallet_id.required = kind === "transfert";
-  formOp.main_category.required = kind === "depense";
+  $("#lib-pf").textContent = kind === "transfert" ? "De" : "Portefeuille";
 }
 
-function ouvrirOperation(op = null) {
+function rendrePhotosEdition() {
+  const zone = $("#photos-op"), ajout = $(".photo-ajout", zone);
+  $$(".photo", zone).forEach((p) => p.remove());
+  const existantes = (opEnCours ? etat.photos.get(opEnCours.id) || [] : []).filter((p) => !photosASupprimer.some((x) => x.id === p.id));
+  const html = existantes.map((p) => `<div class="photo"><img data-path="${esc(p.path)}" alt="Justificatif"><button type="button" class="suppr" data-suppr-ex="${p.id}" aria-label="Retirer la photo">${icone("i-x")}</button></div>`).join("")
+    + photosNouvelles.map((p, i) => `<div class="photo"><img src="${p.url}" alt="Nouvelle photo"><button type="button" class="suppr" data-suppr-nv="${i}" aria-label="Retirer la photo">${icone("i-x")}</button></div>`).join("");
+  ajout.insertAdjacentHTML("beforebegin", html);
+  $$("[data-suppr-ex]", zone).forEach((b) => b.addEventListener("click", () => { photosASupprimer.push(existantes.find((p) => p.id === Number(b.dataset.supprEx))); rendrePhotosEdition(); }));
+  $$("[data-suppr-nv]", zone).forEach((b) => b.addEventListener("click", () => { URL.revokeObjectURL(photosNouvelles[b.dataset.supprNv].url); photosNouvelles.splice(Number(b.dataset.supprNv), 1); rendrePhotosEdition(); }));
+  $$(".photo img[src]", zone).forEach((img) => img.addEventListener("click", () => voirPhoto(img.src)));
+  if (existantes.length) afficherVignettes(zone, existantes.map((p) => p.path));
+}
+$("#input-photos").addEventListener("change", (e) => {
+  for (const file of e.target.files) {
+    if (!file.type.startsWith("image/")) continue;
+    if (photosNouvelles.length >= 10) { toast("10 photos maximum par envoi"); break; }
+    photosNouvelles.push({ file, url: URL.createObjectURL(file) });
+  }
+  e.target.value = "";
+  rendrePhotosEdition();
+});
+$(".photo-ajout").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#input-photos").click(); } });
+
+// Réduit une image (max 1600 px, JPEG) avant l'envoi
+async function compresser(file) {
+  const original = { blob: file, ext: (file.name.split(".").pop() || "jpg").toLowerCase(), type: file.type || "image/jpeg" };
+  try {
+    const bmp = await createImageBitmap(file);
+    const ratio = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * ratio); c.height = Math.round(bmp.height * ratio);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.82));
+    return blob && blob.size < file.size ? { blob, ext: "jpg", type: "image/jpeg" } : original;
+  } catch { return original; }
+}
+async function envoyerPhotos(txId) {
+  let echecs = 0;
+  for (const p of photosNouvelles) {
+    const { blob, ext, type } = await compresser(p.file);
+    const path = `${txId}/${crypto.randomUUID()}.${ext}`;
+    const up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: type, upsert: false });
+    if (up.error) { echecs++; console.error(up.error); continue; }
+    const { error } = await sb.from("transaction_photos").insert({ transaction_id: txId, path });
+    if (error) { echecs++; await sb.storage.from(BUCKET).remove([path]); }
+  }
+  for (const p of photosASupprimer) {
+    await sb.storage.from(BUCKET).remove([p.path]);
+    await sb.from("transaction_photos").delete().eq("id", p.id);
+  }
+  return echecs;
+}
+
+function ouvrirEdition(op = null) {
   opEnCours = op;
+  photosNouvelles.forEach((p) => URL.revokeObjectURL(p.url));
+  photosNouvelles = []; photosASupprimer = [];
   formOp.reset();
   $(".msg", formOp).textContent = "";
   $("#dlg-op-titre").textContent = op ? "Modifier l'opération" : "Nouvelle opération";
   $("#btn-supprimer-op").hidden = !op;
+  $("#champ-nouvelle-cat").hidden = true;
   remplirSelectPf(formOp.wallet_id, { seulementMien: !estAdmin() });
-  remplirSelectPf(formOp.to_wallet_id, { inclureVide: true });
-  $("#liste-principales").innerHTML = [...new Set(etat.categories.map((c) => c.main))].filter((m) => m !== "Retrait").map((m) => `<option value="${esc(m)}">`).join("");
+  remplirSelectPf(formOp.to_wallet_id, { vide: true });
   if (op) {
     formOp.kind.value = op.kind;
     formOp.wallet_id.value = op.wallet_id;
     formOp.amount.value = op.amount;
     formOp.to_wallet_id.value = op.to_wallet_id ?? "";
-    formOp.main_category.value = op.main_category ?? "";
-    formOp.category.value = op.category ?? "";
+    formOp.category.value = op.category && op.category !== op.main_category ? op.category : "";
     formOp.notes.value = op.notes ?? "";
     formOp.occurred_at.value = localISO(new Date(op.occurred_at));
   } else {
     if (etat.moi.wallet_id) formOp.wallet_id.value = etat.moi.wallet_id;
     formOp.occurred_at.value = localISO();
   }
-  majTypeOp();
-  majSousCategories();
+  const main = op?.kind === "depense" ? op.main_category : "";
+  formOp.main_category.value = main || "";
+  rendreGrilleCats(main);
+  majTypeOp(); majSousCategories(); rendrePhotosEdition();
   dlg.showModal();
-  formOp.amount.focus();
+  if (!op) formOp.amount.focus();
 }
 
-$("#btn-nouvelle").addEventListener("click", () => ouvrirOperation());
 $$("input[name=kind]", formOp).forEach((r) => r.addEventListener("change", majTypeOp));
-formOp.main_category.addEventListener("input", majSousCategories);
-$("[data-fermer]", formOp).addEventListener("click", () => dlg.close());
+formOp.nouvelle_cat.addEventListener("input", majSousCategories);
+$$("[data-fermer]", formOp).forEach((b) => b.addEventListener("click", () => dlg.close()));
 
 formOp.addEventListener("submit", async (e) => {
   e.preventDefault();
   const msg = $(".msg", formOp), btn = $("button[type=submit]", formOp);
+  msg.textContent = "";
   const kind = formOp.kind.value;
+  const main = kind === "depense" ? (formOp.main_category.value || formOp.nouvelle_cat.value.trim()) : null;
+  const sous = formOp.category.value.trim();
   const ligne = {
     kind,
     wallet_id: Number(formOp.wallet_id.value),
-    amount: Math.round(Number(formOp.amount.value) * 100) / 100,
+    amount: Math.round(Number(String(formOp.amount.value).replace(",", ".")) * 100) / 100,
     to_wallet_id: kind === "transfert" ? Number(formOp.to_wallet_id.value) || null : null,
-    main_category: kind === "depense" ? formOp.main_category.value.trim() || null : kind === "entree" ? "Ajout de solde" : kind === "retrait" ? "Retrait" : null,
-    category: kind === "depense" ? formOp.category.value.trim() || formOp.main_category.value.trim() || null : kind === "entree" ? "Ajout de solde" : kind === "retrait" ? "Retrait" : null,
+    main_category: kind === "depense" ? main : kind === "entree" ? "Ajout de solde" : kind === "retrait" ? "Retrait" : null,
+    category: kind === "depense" ? sous || main : kind === "entree" ? "Ajout de solde" : kind === "retrait" ? "Retrait" : null,
     notes: formOp.notes.value.trim() || null,
     occurred_at: new Date(formOp.occurred_at.value).toISOString(),
   };
-  if (!(ligne.amount > 0)) return (msg.textContent = "Le montant doit être supérieur à zéro.");
-  if (kind === "transfert" && (!ligne.to_wallet_id || ligne.to_wallet_id === ligne.wallet_id)) return (msg.textContent = "Choisissez un portefeuille de destination différent.");
-  btn.disabled = true;
+  if (!(ligne.amount > 0)) { msg.textContent = "Saisissez un montant supérieur à zéro."; formOp.amount.focus(); return; }
+  if (!ligne.wallet_id) { msg.textContent = "Choisissez un portefeuille."; return; }
+  if (kind === "depense" && !main) { msg.textContent = "Choisissez une catégorie."; return; }
+  if (kind === "transfert" && (!ligne.to_wallet_id || ligne.to_wallet_id === ligne.wallet_id)) { msg.textContent = "Choisissez un portefeuille de destination différent."; return; }
+  btn.disabled = true; btn.textContent = "Enregistrement…";
   try {
-    const { error } = opEnCours
-      ? await sb.from("transactions").update(ligne).eq("id", opEnCours.id)
-      : await sb.from("transactions").insert(ligne);
-    if (error) throw error;
-    // Mémoriser une nouvelle catégorie pour les prochaines saisies
-    if (kind === "depense" && ligne.main_category && !etat.categories.some((c) => c.main === ligne.main_category && c.name === ligne.category)) {
-      await sb.from("categories").insert({ main: ligne.main_category, name: ligne.category });
+    let id = opEnCours?.id;
+    if (opEnCours) {
+      const { error } = await sb.from("transactions").update(ligne).eq("id", id);
+      if (error) throw error;
+    } else {
+      const { data, error } = await sb.from("transactions").insert(ligne).select("id").single();
+      if (error) throw error;
+      id = data.id;
     }
+    if (kind === "depense" && main && !etat.categories.some((c) => c.main === main && c.name === ligne.category)) {
+      await sb.from("categories").insert({ main, name: ligne.category });
+    }
+    const echecs = (photosNouvelles.length || photosASupprimer.length) ? await envoyerPhotos(id) : 0;
     dlg.close();
-    toast(opEnCours ? "Opération modifiée" : "Opération enregistrée");
-    await charger();
-    routeur();
+    toast(echecs ? `Opération enregistrée, mais ${echecs} photo(s) n'ont pas pu être envoyées` : opEnCours ? "Opération modifiée" : "Opération enregistrée");
+    await rafraichir();
   } catch (err) { msg.textContent = erreur(err); }
-  btn.disabled = false;
+  btn.disabled = false; btn.textContent = "Enregistrer";
 });
 
 $("#btn-supprimer-op").addEventListener("click", async () => {
-  if (!opEnCours || !confirm("Supprimer définitivement cette opération ?")) return;
+  if (!opEnCours || !confirm("Supprimer définitivement cette opération et ses photos ?")) return;
+  const photos = etat.photos.get(opEnCours.id) || [];
+  if (photos.length) await sb.storage.from(BUCKET).remove(photos.map((p) => p.path));
   const { error } = await sb.from("transactions").delete().eq("id", opEnCours.id);
-  if (error) return ($(".msg", formOp).textContent = erreur(error));
-  dlg.close();
-  toast("Opération supprimée");
-  await charger();
-  routeur();
+  if (error) { $(".msg", formOp).textContent = erreur(error); return; }
+  dlg.close(); toast("Opération supprimée"); await rafraichir();
 });
 
-// ---------- Vue : administration ----------
+// ============ Vue : Administration ============
 function vueAdmin() {
+  const optsPf = (sel) => `<option value="">— Aucun —</option>${etat.portefeuilles.map((w) => `<option value="${w.id}" ${w.id === sel ? "selected" : ""}>${esc(w.name)}</option>`).join("")}`;
   $("#vue").innerHTML = `
     <section class="carte">
-      <div class="carte-tete"><h1>Membres</h1></div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>Nom</th><th>E-mail</th><th>Rôle</th><th>Portefeuille</th><th></th></tr></thead>
-        <tbody>${etat.membres.map((m) => `
-          <tr data-membre="${m.user_id}">
-            <td><input name="display_name" value="${esc(m.display_name)}" aria-label="Nom"></td>
-            <td>${esc(m.email)}</td>
-            <td><select name="role" aria-label="Rôle" ${m.user_id === etat.moi.user_id ? "disabled" : ""}><option value="membre">Membre</option><option value="admin" ${m.role === "admin" ? "selected" : ""}>Administrateur</option></select></td>
-            <td><select name="wallet_id" aria-label="Portefeuille"><option value="">— Aucun —</option>${etat.portefeuilles.map((w) => `<option value="${w.id}" ${w.id === m.wallet_id ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select></td>
-            <td class="actions">
-              <button class="btn btn-petit" data-act="enregistrer" type="button">Enregistrer</button>
-              <button class="btn btn-petit" data-act="mdp" type="button">Mot de passe</button>
-              ${m.user_id === etat.moi.user_id ? "" : '<button class="btn btn-petit btn-danger" data-act="supprimer" type="button">Supprimer</button>'}
-            </td>
-          </tr>`).join("")}</tbody>
-      </table></div>
+      <div class="carte-tete"><h2>Membres (${etat.membres.length})</h2></div>
+      ${etat.membres.map((m) => `
+        <div class="membre" data-membre="${m.user_id}">
+          <div class="membre-tete"><span class="av">${esc(initiales(m.display_name || m.email))}</span><div><strong>${esc(m.display_name || "Sans nom")}</strong><span>${esc(m.email)}</span></div></div>
+          <div class="membre-champs">
+            <label class="champ">Nom<input name="display_name" value="${esc(m.display_name)}"></label>
+            <label class="champ">Portefeuille<select name="wallet_id">${optsPf(m.wallet_id)}</select></label>
+            <label class="champ">Rôle<select name="role" ${m.user_id === etat.moi.user_id ? "disabled" : ""}><option value="membre">Membre</option><option value="admin" ${m.role === "admin" ? "selected" : ""}>Administrateur</option></select></label>
+          </div>
+          <div class="membre-actions">
+            <button class="btn btn-petit btn-principal" data-act="enregistrer" type="button">Enregistrer</button>
+            <button class="btn btn-petit" data-act="mdp" type="button">Nouveau mot de passe</button>
+            ${m.user_id === etat.moi.user_id ? "" : '<button class="btn btn-petit btn-danger" data-act="supprimer" type="button">Supprimer</button>'}
+          </div>
+        </div>`).join("")}
     </section>
 
     <section class="carte">
-      <div class="carte-tete"><h2>Ajouter un membre</h2></div>
-      <p class="aide" style="margin-bottom:.85rem">Le compte est créé directement, sans e-mail de confirmation. Communiquez l'e-mail et le mot de passe à la personne : elle pourra le changer dans « Mon compte ».</p>
-      <form id="form-membre" class="filtres">
-        <label>Nom<input name="display_name" required></label>
-        <label>E-mail<input type="email" name="email" required></label>
-        <label>Mot de passe<input name="password" minlength="8" required value="${motDePasseAleatoire()}"></label>
-        <label>Portefeuille<select name="wallet_id"><option value="">— Aucun —</option>${etat.portefeuilles.filter((w) => w.is_active).map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label>
-        <label>Rôle<select name="role"><option value="membre">Membre</option><option value="admin">Administrateur</option></select></label>
-        <button class="btn btn-principal" type="submit">Créer le compte</button>
+      <h2>Ajouter un membre</h2>
+      <p class="aide" style="margin:.35rem 0 .9rem">Le compte est actif immédiatement, sans e-mail de confirmation. Transmettez l'e-mail et le mot de passe à la personne ; elle pourra le changer dans « Mon compte ».</p>
+      <form id="form-membre" class="grille2">
+        <label class="champ">Nom<input name="display_name" required></label>
+        <label class="champ">E-mail<input type="email" name="email" required></label>
+        <label class="champ">Mot de passe<input name="password" minlength="8" required value="${motDePasseAleatoire()}"></label>
+        <label class="champ">Portefeuille<select name="wallet_id">${optsPf(null)}</select></label>
+        <label class="champ">Rôle<select name="role"><option value="membre">Membre</option><option value="admin">Administrateur</option></select></label>
+        <button class="btn btn-principal" type="submit" style="align-self:end">Créer le compte</button>
       </form>
-      <p class="msg" id="msg-membre" role="alert"></p>
+      <p class="msg" id="msg-membre" role="alert" style="margin-top:.6rem"></p>
     </section>
 
     <section class="carte">
-      <div class="carte-tete"><h2>Portefeuilles</h2></div>
+      <h2 style="margin-bottom:.6rem">Portefeuilles</h2>
       <div class="table-wrap"><table>
         <thead><tr><th>Nom</th><th class="montant">Solde</th><th>Actif</th><th></th></tr></thead>
         <tbody>${etat.portefeuilles.map((w) => `
           <tr data-wallet="${w.id}">
             <td><input name="name" value="${esc(w.name)}" aria-label="Nom du portefeuille"></td>
-            <td class="montant num">${mad(etat.soldes.find((s) => s.id === w.id)?.balance)}</td>
-            <td><input type="checkbox" name="is_active" ${w.is_active ? "checked" : ""} aria-label="Actif"></td>
-            <td><button class="btn btn-petit" data-act="pf" type="button">Enregistrer</button></td>
+            <td class="montant num">${court(etat.soldes.find((s) => s.id === w.id)?.balance)}</td>
+            <td><input type="checkbox" name="is_active" ${w.is_active ? "checked" : ""} aria-label="Actif" style="width:22px;min-height:22px"></td>
+            <td><button class="btn btn-petit" data-act="pf" type="button">OK</button></td>
           </tr>`).join("")}</tbody>
       </table></div>
-      <form id="form-pf" class="actions" style="margin-top:.85rem">
+      <form id="form-pf" style="display:flex;gap:.5rem;margin-top:.85rem">
         <input name="name" placeholder="Nouveau portefeuille" required aria-label="Nom du nouveau portefeuille">
         <button class="btn" type="submit">Ajouter</button>
       </form>
     </section>`;
 
-  $$("tr[data-membre]").forEach((tr) => {
-    const uid = tr.dataset.membre;
-    $$("[data-act]", tr).forEach((b) => b.addEventListener("click", async () => {
+  $$("[data-membre]").forEach((bloc) => {
+    const uid = bloc.dataset.membre;
+    $$("[data-act]", bloc).forEach((b) => b.addEventListener("click", async () => {
       try {
         if (b.dataset.act === "enregistrer") {
-          const maj = { display_name: tr.querySelector("[name=display_name]").value.trim() || null, wallet_id: Number(tr.querySelector("[name=wallet_id]").value) || null };
-          if (uid !== etat.moi.user_id) maj.role = tr.querySelector("[name=role]").value;
+          const maj = { display_name: $("[name=display_name]", bloc).value.trim() || null, wallet_id: Number($("[name=wallet_id]", bloc).value) || null };
+          if (uid !== etat.moi.user_id) maj.role = $("[name=role]", bloc).value;
           const { error } = await sb.from("members").update(maj).eq("user_id", uid);
           if (error) throw error;
           toast("Membre mis à jour");
@@ -541,34 +907,34 @@ function vueAdmin() {
           await fonctionAdmin({ action: "supprimer", user_id: uid });
           toast("Compte supprimé");
         }
-        await charger(); if (uid === etat.moi.user_id) await rechargerMoi(); vueAdmin();
+        if (uid === etat.moi.user_id) await rechargerMoi();
+        await rafraichir();
       } catch (e) { toast(erreur(e)); }
     }));
   });
 
   $("#form-membre").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const f = e.target, msg = $("#msg-membre"), btn = $("button", f);
+    const f = e.target, btn = $("button", f), msg = $("#msg-membre");
     msg.className = "msg"; msg.textContent = ""; btn.disabled = true;
     try {
       await fonctionAdmin({ action: "creer", display_name: f.display_name.value, email: f.email.value, password: f.password.value, wallet_id: f.wallet_id.value || null, role: f.role.value });
-      const info = `Compte créé : ${f.email.value} / ${f.password.value}`;
-      await charger(); vueAdmin();
-      const m = $("#msg-membre"); m.className = "msg ok"; m.textContent = info + " — notez ces identifiants.";
-    } catch (err) { msg.textContent = erreur(err); }
-    btn.disabled = false;
+      const info = `Compte créé : ${f.email.value} — mot de passe : ${f.password.value}. Notez ces identifiants.`;
+      await rafraichir();
+      const m = $("#msg-membre"); m.className = "msg ok"; m.textContent = info;
+    } catch (err) { msg.textContent = erreur(err); btn.disabled = false; }
   });
 
-  $$("tr[data-wallet]").forEach((tr) => tr.querySelector("[data-act=pf]").addEventListener("click", async () => {
-    const { error } = await sb.from("wallets").update({ name: tr.querySelector("[name=name]").value.trim(), is_active: tr.querySelector("[name=is_active]").checked }).eq("id", Number(tr.dataset.wallet));
+  $$("tr[data-wallet]").forEach((tr) => $("[data-act=pf]", tr).addEventListener("click", async () => {
+    const { error } = await sb.from("wallets").update({ name: $("[name=name]", tr).value.trim(), is_active: $("[name=is_active]", tr).checked }).eq("id", Number(tr.dataset.wallet));
     if (error) return toast(erreur(error));
-    toast("Portefeuille mis à jour"); await charger(); vueAdmin();
+    toast("Portefeuille mis à jour"); await rafraichir();
   }));
   $("#form-pf").addEventListener("submit", async (e) => {
     e.preventDefault();
     const { error } = await sb.from("wallets").insert({ name: e.target.name.value.trim() });
     if (error) return toast(erreur(error));
-    toast("Portefeuille ajouté"); await charger(); vueAdmin();
+    toast("Portefeuille ajouté"); await rafraichir();
   });
 }
 
@@ -584,44 +950,41 @@ async function fonctionAdmin(corps) {
 }
 function motDePasseAleatoire() {
   const a = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-  const v = crypto.getRandomValues(new Uint32Array(10));
-  return "Mtz-" + [...v].map((n) => a[n % a.length]).join("");
+  return "Mtz-" + [...crypto.getRandomValues(new Uint32Array(10))].map((n) => a[n % a.length]).join("");
 }
 async function rechargerMoi() {
   const { data } = await sb.from("members").select("*").eq("user_id", etat.session.user.id).maybeSingle();
-  if (data) etat.moi = data;
+  if (data) { etat.moi = data; construireNav(); }
 }
 
-// ---------- Vue : mon compte ----------
+// ============ Vue : Mon compte ============
 function vueCompte() {
   $("#vue").innerHTML = `
-    <section class="carte" style="max-width:520px">
-      <div class="carte-tete"><h1>Mon compte</h1></div>
-      <p class="aide">${esc(etat.moi.email)} · ${estAdmin() ? "Administrateur" : "Membre"}${etat.moi.wallet_id ? ` · Portefeuille : <strong>${esc(nomPf(etat.moi.wallet_id))}</strong>` : " · Aucun portefeuille attribué"}</p>
-      <form id="form-mdp" class="pile" style="margin-top:1rem">
+    <section class="carte" style="max-width:560px">
+      <div class="membre-tete" style="margin-bottom:1rem"><span class="av">${esc(initiales(etat.moi.display_name || etat.moi.email))}</span>
+        <div><strong>${esc(etat.moi.display_name || "—")}</strong><span>${esc(etat.moi.email)} · ${estAdmin() ? "Administrateur" : "Membre"}</span><span>${etat.moi.wallet_id ? `Portefeuille : <strong style="display:inline">${esc(nomPf(etat.moi.wallet_id))}</strong>` : "Aucun portefeuille attribué"}</span></div></div>
+      <form id="form-mdp" class="pile">
         <h2>Changer le mot de passe</h2>
-        <label>Nouveau mot de passe<input type="password" name="p1" minlength="8" autocomplete="new-password" required></label>
-        <label>Confirmer<input type="password" name="p2" minlength="8" autocomplete="new-password" required></label>
+        <label class="champ">Nouveau mot de passe<input type="password" name="p1" minlength="8" autocomplete="new-password" required></label>
+        <label class="champ">Confirmer<input type="password" name="p2" minlength="8" autocomplete="new-password" required></label>
         <button class="btn btn-principal" type="submit">Mettre à jour</button>
         <p class="msg" role="alert"></p>
       </form>
-      <hr style="border:none;border-top:1px solid var(--ligne);margin:1.25rem 0">
-      <button class="btn btn-danger" id="btn-deconnexion" type="button">Se déconnecter</button>
-    </section>`;
+    </section>
+    <button class="btn btn-danger" id="btn-deconnexion" type="button" style="max-width:560px">${icone("i-logout")}Se déconnecter</button>`;
   $("#form-mdp").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target, msg = $(".msg", f);
     msg.className = "msg";
-    if (f.p1.value !== f.p2.value) return (msg.textContent = "Les mots de passe ne correspondent pas.");
+    if (f.p1.value !== f.p2.value) { msg.textContent = "Les mots de passe ne correspondent pas."; return; }
     const { error } = await sb.auth.updateUser({ password: f.p1.value });
-    if (error) return (msg.textContent = erreur(error));
+    if (error) { msg.textContent = erreur(error); return; }
     f.reset(); msg.className = "msg ok"; msg.textContent = "Mot de passe mis à jour.";
   });
-  $("#btn-deconnexion").addEventListener("click", async () => {
-    await sb.auth.signOut();
-    etat.moi = null;
-    location.hash = "";
-  });
+  $("#btn-deconnexion").addEventListener("click", deconnexion);
 }
+
+// Fermer les feuilles en touchant le fond
+[dlg, dlgDetail].forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
 
 demarrer();

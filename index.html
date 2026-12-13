@@ -2,80 +2,119 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Al Montazah — Suivi des dépenses</title>
-  <meta name="theme-color" content="#1f4d3a">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231f4d3a'/><path d='M7 23V13l9-6 9 6v10h-6v-6h-6v6z' fill='%23f3e9d2'/></svg>">
+  <meta name="theme-color" content="#0b7a55">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230b7a55'/><path d='M7 24V13l9-6 9 6v11h-6v-6h-6v6z' fill='%23fff'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+Arabic:wght@400;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <!-- Écran de connexion -->
+  <!-- ============ Connexion ============ -->
   <section id="ecran-auth" class="auth" hidden>
     <div class="auth-carte">
       <div class="marque"><span class="logo" aria-hidden="true"></span><div><strong>Al Montazah</strong><small>Suivi des dépenses du chantier</small></div></div>
 
       <form id="form-connexion" class="pile">
         <h1>Connexion</h1>
-        <label>Adresse e-mail<input type="email" name="email" autocomplete="username" required></label>
-        <label>Mot de passe<input type="password" name="password" autocomplete="current-password" required></label>
-        <button class="btn btn-principal" type="submit">Se connecter</button>
+        <label class="champ">Adresse e-mail<input type="email" name="email" autocomplete="username" required></label>
+        <label class="champ">Mot de passe<input type="password" name="password" autocomplete="current-password" required></label>
+        <button class="btn btn-principal btn-large" type="submit">Se connecter</button>
         <p class="msg" role="alert"></p>
       </form>
 
       <form id="form-premier" class="pile" hidden>
         <h1>Première configuration</h1>
         <p class="aide">Aucun administrateur n'existe encore. Créez le compte administrateur : vous pourrez ensuite ajouter les membres et leur attribuer un portefeuille.</p>
-        <label>Votre nom<input name="nom" required></label>
-        <label>Adresse e-mail<input type="email" name="email" autocomplete="username" required></label>
-        <label>Mot de passe (8 caractères min.)<input type="password" name="password" minlength="8" autocomplete="new-password" required></label>
-        <button class="btn btn-principal" type="submit">Créer le compte administrateur</button>
+        <label class="champ">Votre nom<input name="nom" autocomplete="name" required></label>
+        <label class="champ">Adresse e-mail<input type="email" name="email" autocomplete="username" required></label>
+        <label class="champ">Mot de passe (8 caractères min.)<input type="password" name="password" minlength="8" autocomplete="new-password" required></label>
+        <button class="btn btn-principal btn-large" type="submit">Créer le compte administrateur</button>
         <p class="msg" role="alert"></p>
       </form>
     </div>
   </section>
 
-  <!-- Application -->
-  <div id="app" hidden>
-    <header class="entete">
-      <div class="marque"><span class="logo" aria-hidden="true"></span><div><strong>Al Montazah</strong><small id="sous-titre"></small></div></div>
-      <nav class="nav" aria-label="Navigation principale">
-        <a href="#/tableau">Tableau de bord</a>
-        <a href="#/operations">Opérations</a>
-        <a href="#/admin" data-admin hidden>Administration</a>
-        <a href="#/compte">Mon compte</a>
-      </nav>
-      <button class="btn btn-principal" id="btn-nouvelle" type="button">+ Nouvelle opération</button>
-    </header>
+  <!-- ============ Application ============ -->
+  <div id="app" class="app" hidden>
+    <aside class="rail" aria-label="Navigation principale">
+      <div class="marque rail-marque"><span class="logo" aria-hidden="true"></span><div><strong>Al Montazah</strong><small>Suivi du chantier</small></div></div>
+      <nav class="nav" id="nav"></nav>
+      <button class="btn btn-principal btn-large rail-ajout" type="button" data-nouvelle>
+        <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Nouvelle opération
+      </button>
+    </aside>
 
-    <main id="vue" tabindex="-1"></main>
+    <div class="colonne">
+      <header class="barre-app">
+        <div>
+          <h1 id="titre-page">Accueil</h1>
+          <p id="sous-titre"></p>
+        </div>
+        <div class="barre-actions" id="barre-actions"></div>
+      </header>
+      <main id="vue" tabindex="-1"></main>
+    </div>
+
+    <nav class="nav-bas" id="nav-bas" aria-label="Navigation"></nav>
   </div>
 
-  <!-- Fenêtre opération -->
-  <dialog id="dlg-op">
-    <form id="form-op" class="pile" method="dialog">
-      <h2 id="dlg-op-titre">Nouvelle opération</h2>
-      <fieldset class="types" id="types-op">
-        <legend>Type</legend>
-        <label><input type="radio" name="kind" value="depense" checked><span>Dépense</span></label>
-        <label><input type="radio" name="kind" value="entree"><span>Entrée</span></label>
-        <label><input type="radio" name="kind" value="transfert"><span>Transfert</span></label>
-        <label><input type="radio" name="kind" value="retrait"><span>Retrait</span></label>
-      </fieldset>
-      <div class="grille2">
-        <label>Portefeuille<select name="wallet_id" required></select></label>
-        <label>Montant (MAD)<input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" required></label>
+  <!-- ============ Feuilles (dialogues) ============ -->
+  <dialog id="dlg-op" class="feuille" aria-labelledby="dlg-op-titre">
+    <form id="form-op" method="dialog" novalidate>
+      <div class="feuille-tete">
+        <button class="btn-icone" type="button" data-fermer aria-label="Fermer"><svg class="ic"><use href="#i-x"/></svg></button>
+        <h2 id="dlg-op-titre">Nouvelle opération</h2>
+        <span class="espace-ic"></span>
       </div>
-      <label data-pour="transfert">Vers le portefeuille<select name="to_wallet_id"></select></label>
-      <div class="grille2" data-pour="depense">
-        <label>Catégorie principale<input name="main_category" list="liste-principales" autocomplete="off"></label>
-        <label>Sous-catégorie<input name="category" list="liste-sous" autocomplete="off"></label>
+      <div class="feuille-corps pile">
+        <div class="segment" role="radiogroup" aria-label="Type d'opération">
+          <label><input type="radio" name="kind" value="depense" checked><span>Dépense</span></label>
+          <label><input type="radio" name="kind" value="entree"><span>Entrée</span></label>
+          <label><input type="radio" name="kind" value="transfert"><span>Transfert</span></label>
+          <label><input type="radio" name="kind" value="retrait"><span>Retrait</span></label>
+        </div>
+
+        <label class="montant-saisie">
+          <span class="sr">Montant</span>
+          <input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="0,00" required>
+          <span class="devise">MAD</span>
+        </label>
+
+        <div class="grille2">
+          <label class="champ"><span id="lib-pf">Portefeuille</span><select name="wallet_id" required></select></label>
+          <label class="champ" data-pour="transfert">Vers<select name="to_wallet_id"></select></label>
+          <label class="champ">Date<input name="occurred_at" type="datetime-local" required></label>
+        </div>
+
+        <div data-pour="depense" class="pile">
+          <div>
+            <p class="champ-titre">Catégorie</p>
+            <div class="grille-cats" id="grille-cats" role="radiogroup" aria-label="Catégorie principale"></div>
+            <input name="main_category" type="hidden">
+          </div>
+          <label class="champ">Sous-catégorie<input name="category" list="liste-sous" autocomplete="off" placeholder="Ex. Ciment, Sable…"></label>
+          <datalist id="liste-sous"></datalist>
+          <label class="champ" id="champ-nouvelle-cat" hidden>Nom de la nouvelle catégorie<input name="nouvelle_cat" autocomplete="off"></label>
+        </div>
+
+        <label class="champ">Notes<textarea name="notes" rows="2" dir="auto" placeholder="Détails, fournisseur, quantité…"></textarea></label>
+
+        <div>
+          <p class="champ-titre">Photos / justificatifs</p>
+          <div class="photos" id="photos-op">
+            <label class="photo-ajout" tabindex="0">
+              <input type="file" accept="image/*" multiple id="input-photos" class="sr">
+              <svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg><span>Ajouter</span>
+            </label>
+          </div>
+        </div>
+        <p class="msg" role="alert"></p>
       </div>
-      <datalist id="liste-principales"></datalist>
-      <datalist id="liste-sous"></datalist>
-      <label>Date et heure<input name="occurred_at" type="datetime-local" required></label>
-      <label>Notes<textarea name="notes" rows="3" dir="auto"></textarea></label>
-      <p class="msg" role="alert"></p>
-      <div class="actions">
+      <div class="feuille-pied">
         <button class="btn btn-danger" type="button" id="btn-supprimer-op" hidden>Supprimer</button>
         <span class="espace"></span>
         <button class="btn" type="button" data-fermer>Annuler</button>
@@ -84,7 +123,53 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-detail" class="feuille" aria-labelledby="det-titre"></dialog>
+
+  <dialog id="dlg-photo" class="visionneuse" aria-label="Photo">
+    <button class="btn-icone" type="button" data-fermer aria-label="Fermer"><svg class="ic"><use href="#i-x"/></svg></button>
+    <img alt="Justificatif">
+  </dialog>
+
   <div id="toast" role="status" aria-live="polite"></div>
+
+  <!-- ============ Icônes (SVG) ============ -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+      <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/><path d="M21 9h-6a3 3 0 0 0 0 6h6z"/><circle cx="16" cy="12" r=".6"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+      <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7.5 6.5H4a1 1 0 0 0-1 1V19a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V7.5a1 1 0 0 0-1-1h-3.5z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+      <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21 11-8.6 8.6a5 5 0 0 1-7-7L14 4a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4L15.5 7"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+      <symbol id="i-tags" viewBox="0 0 24 24"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.3"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+      <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+      <!-- catégories -->
+      <symbol id="c-construction" viewBox="0 0 24 24"><path d="M2 20h20M4 20V9l8-5 8 5v11"/><path d="M9 20v-6h6v6M8 10h.01M16 10h.01"/></symbol>
+      <symbol id="c-electricite" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+      <symbol id="c-eau" viewBox="0 0 24 24"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></symbol>
+      <symbol id="c-zellige" viewBox="0 0 24 24"><path d="M12 2 15 6h5v5l3 1-3 1v5h-5l-3 4-3-4H4v-5l-3-1 3-1V6h5z" transform="scale(.92) translate(1 1)"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="c-factures" viewBox="0 0 24 24"><path d="M6 2h9l5 5v15l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M14 2v6h6M9 13h6M9 17h4"/></symbol>
+      <symbol id="c-fer" viewBox="0 0 24 24"><path d="m14 4 6 6-3 3-6-6zM11 7 3 15a2.1 2.1 0 0 0 3 3l8-8"/></symbol>
+      <symbol id="c-gardien" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="M14.5 9.5a3 3 0 1 0 0 5 3.5 3.5 0 0 1 0-5z"/></symbol>
+      <symbol id="c-aluminium" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M12 3v18M4 12h16"/></symbol>
+      <symbol id="c-banque" viewBox="0 0 24 24"><path d="M3 10 12 4l9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18"/></symbol>
+      <symbol id="c-entree" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M7.5 12.5 12 17l4.5-4.5"/></symbol>
+      <symbol id="c-transfert" viewBox="0 0 24 24"><path d="M4 8h14l-4-4M20 16H6l4 4"/></symbol>
+      <symbol id="c-retrait" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 17V7M7.5 11.5 12 7l4.5 4.5"/></symbol>
+      <symbol id="c-divers" viewBox="0 0 24 24"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.3"/></symbol>
+    </defs>
+  </svg>
 
   <script type="module" src="js/app.js"></script>
 </body>
