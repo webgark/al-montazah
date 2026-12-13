@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612131339"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612131342"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
@@ -643,9 +643,18 @@ function vuePlus() {
     </nav>`}
     <nav class="carte menu" aria-label="Compte">
       ${item("#/compte", "i-user", "#b45309", "Mon compte", esc(identifiant(etat.moi)))}
+      <button type="button" id="plus-maj"><span class="ic-boite" style="background:#1c5fb41f;color:#1c5fb4">${icone("i-download")}</span><span><strong style="display:block">Mettre à jour l'application</strong><span class="aide">Version ${VERSION}</span></span></button>
       <button type="button" id="plus-deco"><span class="ic-boite" style="background:#c628281f;color:#c62828">${icone("i-logout")}</span><strong>Se déconnecter</strong></button>
     </nav>`;
   $("#plus-deco").addEventListener("click", deconnexion);
+  $("#plus-maj").addEventListener("click", async () => {
+    try {
+      const r = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" });
+      const { version } = await r.json();
+      if (version === VERSION) return toast("L'application est à jour");
+      location.replace(`${location.pathname}?v=${encodeURIComponent(version)}${location.hash}`);
+    } catch { toast("Pas de connexion internet"); }
+  });
 }
 async function deconnexion() { await sb.auth.signOut(); etat.moi = null; location.hash = ""; }
 
