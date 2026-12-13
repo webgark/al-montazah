@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Al Montazah — Suivi des dépenses</title>
+  <meta name="theme-color" content="#1f4d3a">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231f4d3a'/><path d='M7 23V13l9-6 9 6v10h-6v-6h-6v6z' fill='%23f3e9d2'/></svg>">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Écran de connexion -->
+  <section id="ecran-auth" class="auth" hidden>
+    <div class="auth-carte">
+      <div class="marque"><span class="logo" aria-hidden="true"></span><div><strong>Al Montazah</strong><small>Suivi des dépenses du chantier</small></div></div>
+
+      <form id="form-connexion" class="pile">
+        <h1>Connexion</h1>
+        <label>Adresse e-mail<input type="email" name="email" autocomplete="username" required></label>
+        <label>Mot de passe<input type="password" name="password" autocomplete="current-password" required></label>
+        <button class="btn btn-principal" type="submit">Se connecter</button>
+        <p class="msg" role="alert"></p>
+      </form>
+
+      <form id="form-premier" class="pile" hidden>
+        <h1>Première configuration</h1>
+        <p class="aide">Aucun administrateur n'existe encore. Créez le compte administrateur : vous pourrez ensuite ajouter les membres et leur attribuer un portefeuille.</p>
+        <label>Votre nom<input name="nom" required></label>
+        <label>Adresse e-mail<input type="email" name="email" autocomplete="username" required></label>
+        <label>Mot de passe (8 caractères min.)<input type="password" name="password" minlength="8" autocomplete="new-password" required></label>
+        <button class="btn btn-principal" type="submit">Créer le compte administrateur</button>
+        <p class="msg" role="alert"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- Application -->
+  <div id="app" hidden>
+    <header class="entete">
+      <div class="marque"><span class="logo" aria-hidden="true"></span><div><strong>Al Montazah</strong><small id="sous-titre"></small></div></div>
+      <nav class="nav" aria-label="Navigation principale">
+        <a href="#/tableau">Tableau de bord</a>
+        <a href="#/operations">Opérations</a>
+        <a href="#/admin" data-admin hidden>Administration</a>
+        <a href="#/compte">Mon compte</a>
+      </nav>
+      <button class="btn btn-principal" id="btn-nouvelle" type="button">+ Nouvelle opération</button>
+    </header>
+
+    <main id="vue" tabindex="-1"></main>
+  </div>
+
+  <!-- Fenêtre opération -->
+  <dialog id="dlg-op">
+    <form id="form-op" class="pile" method="dialog">
+      <h2 id="dlg-op-titre">Nouvelle opération</h2>
+      <fieldset class="types" id="types-op">
+        <legend>Type</legend>
+        <label><input type="radio" name="kind" value="depense" checked><span>Dépense</span></label>
+        <label><input type="radio" name="kind" value="entree"><span>Entrée</span></label>
+        <label><input type="radio" name="kind" value="transfert"><span>Transfert</span></label>
+        <label><input type="radio" name="kind" value="retrait"><span>Retrait</span></label>
+      </fieldset>
+      <div class="grille2">
+        <label>Portefeuille<select name="wallet_id" required></select></label>
+        <label>Montant (MAD)<input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" required></label>
+      </div>
+      <label data-pour="transfert">Vers le portefeuille<select name="to_wallet_id"></select></label>
+      <div class="grille2" data-pour="depense">
+        <label>Catégorie principale<input name="main_category" list="liste-principales" autocomplete="off"></label>
+        <label>Sous-catégorie<input name="category" list="liste-sous" autocomplete="off"></label>
+      </div>
+      <datalist id="liste-principales"></datalist>
+      <datalist id="liste-sous"></datalist>
+      <label>Date et heure<input name="occurred_at" type="datetime-local" required></label>
+      <label>Notes<textarea name="notes" rows="3" dir="auto"></textarea></label>
+      <p class="msg" role="alert"></p>
+      <div class="actions">
+        <button class="btn btn-danger" type="button" id="btn-supprimer-op" hidden>Supprimer</button>
+        <span class="espace"></span>
+        <button class="btn" type="button" data-fermer>Annuler</button>
+        <button class="btn btn-principal" type="submit">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+# Al Montazah — Suivi des dépenses du chantier
+
+Site web (HTML, CSS, JavaScript, sans framework) pour enregistrer les dépenses, entrées et transferts de chaque portefeuille du chantier Al Montazah. Les données sont stockées dans **Supabase** (authentification + base PostgreSQL protégée par Row Level Security).
+
+## Fonctionnalités
+
+- **Connexion** par e-mail et mot de passe ; chaque membre est rattaché à un portefeuille.
+- **Tableau de bord** : solde de chaque portefeuille, dépenses totales et du mois, dépenses par catégorie et par mois, dernières opérations.
+- **Opérations** : liste filtrable (portefeuille, type, catégorie, période, recherche), totaux, export CSV.
+- **Saisie** : dépense, entrée, transfert entre portefeuilles, retrait ; catégories proposées automatiquement.
+- **Droits** : tout membre voit l'ensemble ; un membre n'ajoute/modifie que les opérations de **son** portefeuille ; l'administrateur gère tout.
+- **Administration** : création des comptes (sans e-mail de confirmation), attribution des portefeuilles, rôles, mots de passe, gestion des portefeuilles.
+
+## Structure
+
+```
+index.html                  page unique
+css/style.css               styles
+js/config.js                URL et clé publique Supabase
+js/app.js                   application
+supabase/migrations/        schéma, import Excel, premier admin
+supabase/functions/gerer-membres/   Edge Function de gestion des comptes (admin)
+```
+
+## Mise en ligne (GitHub Pages)
+
+Settings → Pages → Source : *Deploy from a branch* → `main` / `(root)`.
+
+## Première utilisation
+
+1. Ouvrir le site : l'écran **Première configuration** apparaît tant qu'aucun administrateur n'existe.
+2. Créer le compte administrateur, confirmer l'e-mail, puis se connecter.
+3. Dans **Administration**, créer un compte pour chaque personne et lui attribuer son portefeuille.
+
+> Dans Supabase → Authentication → URL Configuration, renseigner l'adresse du site comme *Site URL* pour que les liens de confirmation y renvoient.
