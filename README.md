@@ -7,7 +7,9 @@ Site web (HTML, CSS, JavaScript, sans framework) pour enregistrer les dépenses,
 - **Connexion** par e-mail et mot de passe ; chaque membre est rattaché à un portefeuille.
 - **Tableau de bord** : solde de chaque portefeuille, dépenses totales et du mois, dépenses par catégorie et par mois, dernières opérations.
 - **Opérations** : liste filtrable (portefeuille, type, catégorie, période, recherche), totaux, export CSV.
-- **Saisie** : dépense, entrée, transfert entre portefeuilles, retrait ; catégories proposées automatiquement.
+- **Saisie** : dépense, entrée, transfert entre portefeuilles, retrait ; choix de la catégorie par icônes.
+- **Photos / justificatifs** : jusqu'à 10 photos par envoi (reçus, factures), réduites automatiquement et stockées dans un espace privé Supabase Storage (`justificatifs`).
+- **Interface mobile** : navigation en bas, bouton + central, opérations groupées par jour, statistiques mensuelles par catégorie.
 - **Droits** : tout membre voit l'ensemble ; un membre n'ajoute/modifie que les opérations de **son** portefeuille ; l'administrateur gère tout.
 - **Administration** : création des comptes (sans e-mail de confirmation), attribution des portefeuilles, rôles, mots de passe, gestion des portefeuilles.
 
