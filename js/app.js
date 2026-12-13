@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612131342"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612131346"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
@@ -172,10 +172,11 @@ function majEtatSync() {
   let txt = "";
   if (horsLigne) txt = `Hors ligne${n ? ` · ${pl(n)} en attente d'envoi` : " · données enregistrées sur le téléphone"}`;
   else if (etat.syncEnCours) txt = `Envoi de ${pl(n)}…`;
+  else if (n && etat.reconnexion) txt = `${pl(n)} en attente · reconnectez-vous pour envoyer`;
   else if (n) txt = `${pl(n)} en attente d'envoi`;
   b.hidden = !txt;
   b.className = horsLigne ? "hors-ligne" : "attente";
-  b.innerHTML = txt ? `<span class="point" aria-hidden="true"></span>${esc(txt)}${!horsLigne && n && !etat.syncEnCours ? `<button type="button" class="btn btn-petit" id="btn-sync">Envoyer</button>` : ""}` : "";
+  b.innerHTML = txt ? `<span class="point" aria-hidden="true"></span>${esc(txt)}${!horsLigne && n && !etat.syncEnCours ? `<button type="button" class="btn btn-petit" id="btn-sync">${etat.reconnexion ? "Se connecter" : "Envoyer"}</button>` : ""}` : "";
   $("#btn-sync", b)?.addEventListener("click", () => synchroniser(true));
 }
 
@@ -185,7 +186,8 @@ async function synchroniser(manuel = false) {
   const file = await fileLister();
   if (!file.length) return;
   const { data: sess } = await sb.auth.getSession();
-  if (!sess?.session) { if (manuel) toast("Reconnectez-vous pour envoyer les opérations en attente"); return; }
+  if (!sess?.session) { etat.reconnexion = true; majEtatSync(); if (manuel) afficherAuth(); return; }
+  etat.reconnexion = false;
   etat.syncEnCours = true; majEtatSync();
   let ok = 0, echec = 0;
   try {
@@ -221,17 +223,39 @@ window.addEventListener("online", () => { etat.horsLigne = false; majEtatSync();
 window.addEventListener("offline", () => { etat.horsLigne = true; majEtatSync(); });
 setInterval(() => { if (etat.file?.length) synchroniser(); }, 60 * 1000);
 
+// Empreinte (PBKDF2) du dernier compte connecté, pour pouvoir entrer sans internet
+async function empreinte(email, mdp, sel) {
+  const cle = await crypto.subtle.importKey("raw", new TextEncoder().encode(mdp), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(`${sel}:${email}`), iterations: 150000 }, cle, 256);
+  return btoa(String.fromCharCode(...new Uint8Array(bits)));
+}
+async function retenirConnexion(email, mdp, user) {
+  try {
+    const sel = crypto.randomUUID();
+    localStorage.setItem("mz_hl", JSON.stringify({ email, uid: user.id, sel, h: await empreinte(email, mdp, sel) }));
+  } catch (e) { console.warn(e); }
+}
+async function connexionHorsLigne(email, mdp) {
+  try {
+    const m = JSON.parse(localStorage.getItem("mz_hl") || "null");
+    if (!m || m.email !== email || (await empreinte(email, mdp, m.sel)) !== m.h) return null;
+    if (!(await cacheLire(`moi-${m.uid}`))) return null;
+    return { user: { id: m.uid, email }, horsLigne: true };
+  } catch { return null; }
+}
+
 // ============ Authentification ============
 async function demarrer() {
   if (window.Capacitor?.isNativePlatform?.()) $("#lien-apk")?.remove();
-  let data = { session: null };
-  try { ({ data } = await sb.auth.getSession()); } catch (e) { console.warn(e); }
-  etat.session = data?.session || (!navigator.onLine ? sessionLocale() : null);
+  let data = { session: null }, errSession = null;
+  try { const r = await sb.auth.getSession(); data = r.data; errSession = r.error; } catch (e) { errSession = e; }
+  etat.session = data?.session || ((!navigator.onLine || (errSession && estErreurReseau(errSession))) ? sessionLocale() : null);
   sb.auth.onAuthStateChange((_e, s) => {
     const avant = etat.session?.user?.id;
+    if (!s && etat.session && (!navigator.onLine || etat.horsLigne) && etat.moi) return; // hors ligne : on garde la session locale
     etat.session = s;
     // Différer : ne pas appeler Supabase à l'intérieur du callback
-    if (s?.user?.id !== avant) setTimeout(() => (s ? entrer() : afficherAuth()), 0);
+    if (s?.user?.id !== avant || (s && $("#app").hidden)) setTimeout(() => (s ? entrer() : afficherAuth()), 0);
   });
   etat.session ? entrer() : afficherAuth();
 }
@@ -250,9 +274,20 @@ $("#form-connexion").addEventListener("submit", async (e) => {
   msg.textContent = ""; btn.disabled = true;
   const saisie = f.email.value.trim();
   const email = saisie.includes("@") ? saisie : `${normaliser(saisie)}@${DOMAINE}`;
-  const { error } = await sb.auth.signInWithPassword({ email, password: f.password.value });
+  const mdp = f.password.value;
+  let res;
+  try { res = await sb.auth.signInWithPassword({ email, password: mdp }); } catch (err) { res = { error: err }; }
   btn.disabled = false;
-  if (error) msg.textContent = erreur(error);
+  if (!res.error) { if (res.data?.user) retenirConnexion(email, mdp, res.data.user); return; }
+  if (estErreurReseau(res.error)) {
+    const s = await connexionHorsLigne(email, mdp);
+    if (s) { etat.session = s; etat.horsLigne = true; entrer(); return; }
+    msg.textContent = localStorage.getItem("mz_hl")
+      ? "Pas de connexion internet. Identifiant ou mot de passe différent du dernier compte utilisé sur ce téléphone."
+      : "Pas de connexion internet. La première connexion sur ce téléphone doit se faire avec internet.";
+    return;
+  }
+  msg.textContent = erreur(res.error);
 });
 
 $("#form-premier").addEventListener("submit", async (e) => {
