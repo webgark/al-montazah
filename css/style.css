@@ -134,9 +134,11 @@ main{max-width:1100px;margin:0 auto;padding:1rem 1rem calc(var(--nav-h) + 2.5rem
 /* Statistiques */
 .mois-nav{display:flex;align-items:center;justify-content:center;gap:.5rem}
 .mois-nav strong{min-width:11ch;text-align:center;text-transform:capitalize;font-size:1.05rem}
-.donut-zone{display:grid;grid-template-columns:150px 1fr;gap:1rem;align-items:center}
-.donut{width:150px;height:150px;border-radius:50%;position:relative}
-.donut::after{content:"";position:absolute;inset:22px;border-radius:50%;background:var(--surface)}
+.donut-zone{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1rem;align-items:center}
+.donut-zone p{overflow-wrap:anywhere}
+.donut{width:124px;height:124px;border-radius:50%;position:relative}
+.donut::after{content:"";position:absolute;inset:18px;border-radius:50%;background:var(--surface)}
+.total-mois{font-size:1.25rem;font-weight:800}
 .donut-centre{position:absolute;inset:0;z-index:1;display:grid;place-items:center;text-align:center;line-height:1.2}
 .donut-centre small{display:block;font-size:.7rem;color:var(--doux);font-weight:600}
 .donut-centre strong{font-size:.95rem}
@@ -214,7 +216,8 @@ dialog{color:var(--texte)}
 .feuille-tete{display:flex;align-items:center;gap:.5rem;padding:.6rem .6rem .4rem;border-bottom:1px solid var(--ligne)}
 .feuille-tete h2{flex:1;text-align:center}
 .espace-ic{width:44px}
-.feuille-corps{padding:1rem;overflow-y:auto;overscroll-behavior:contain}
+.feuille-corps{padding:1rem;overflow-y:auto;overscroll-behavior:contain;flex:1 1 auto;min-height:0}
+.feuille-corps > *{flex-shrink:0}
 .feuille-pied{display:flex;gap:.5rem;align-items:center;padding:.75rem 1rem calc(.75rem + env(safe-area-inset-bottom));border-top:1px solid var(--ligne);background:var(--surface)}
 
 .segment{display:grid;grid-template-columns:repeat(4,1fr);gap:.3rem;padding:.3rem;background:#eef2f0;border-radius:14px}
@@ -234,7 +237,7 @@ dialog{color:var(--texte)}
 .montant-saisie .devise{font-weight:800;color:var(--doux)}
 
 .grille-cats{display:grid;grid-template-columns:repeat(4,1fr);gap:.5rem}
-.cat-choix{display:flex;flex-direction:column;align-items:center;gap:.3rem;padding:.55rem .2rem;border:1.5px solid transparent;border-radius:14px;background:var(--surface-2);cursor:pointer;font-size:.72rem;font-weight:700;text-align:center;line-height:1.2;min-height:84px;color:var(--texte)}
+.cat-choix{overflow-wrap:anywhere;hyphens:auto;display:flex;flex-direction:column;align-items:center;gap:.3rem;padding:.55rem .2rem;border:1.5px solid transparent;border-radius:14px;background:var(--surface-2);cursor:pointer;font-size:.72rem;font-weight:700;text-align:center;line-height:1.2;min-height:84px;color:var(--texte)}
 .cat-choix[aria-checked="true"]{border-color:var(--primaire);background:var(--primaire-f)}
 
 .photos{display:flex;gap:.55rem;flex-wrap:wrap}
@@ -270,6 +273,8 @@ dialog{color:var(--texte)}
   .pf-grille{grid-template-columns:repeat(2,1fr)}
   .filtres{grid-template-columns:repeat(3,1fr)}
   .grille-cats{grid-template-columns:repeat(6,1fr)}
+  .donut{width:150px;height:150px}.donut::after{inset:22px}
+  .total-mois{font-size:1.45rem}
   .feuille{margin:auto;width:min(600px,94vw);border-radius:var(--r-l)}
   .feuille-pied{border-radius:0 0 var(--r-l) var(--r-l)}
 }

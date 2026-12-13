@@ -273,7 +273,7 @@ function ligneOp(o, wid) {
     o.notes ? `<bdi>${esc(o.notes.split("\n")[0])}</bdi>` : "",
   ].filter(Boolean).join(" · ");
   const classe = o.kind === "transfert" && !wid ? "neutre" : s < 0 ? "neg" : "pos";
-  const txt = o.kind === "transfert" && !wid ? mad(o.amount) : `${s < 0 ? "−" : "+"}${mad(Math.abs(s))}`;
+  const txt = o.kind === "transfert" && !wid ? nf.format(o.amount) : `${s < 0 ? "−" : "+"}${nf.format(Math.abs(s))}`;
   return `<button class="op" type="button" data-op="${o.id}">
     ${pastille(styleCat(o))}
     <span class="op-txt"><strong>${titre}</strong><span>${nbPhotos ? icone("i-clip") + " " : ""}${sous}</span></span>
@@ -406,7 +406,7 @@ function vueStats() {
           </div>
           <div>
             <p class="aide">Total du mois</p>
-            <p style="font-size:1.45rem;font-weight:800" class="num">${mad(total)}</p>
+            <p class="num total-mois">${mad(total)}</p>
             <p class="aide">${evol(total, totalPrec)}</p>
             <p class="aide" style="margin-top:.4rem">${duMois.length} dépense${duMois.length > 1 ? "s" : ""}</p>
           </div>
