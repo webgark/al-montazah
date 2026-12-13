@@ -4,7 +4,7 @@ Site web (HTML, CSS, JavaScript, sans framework) pour enregistrer les dépenses,
 
 ## Fonctionnalités
 
-- **Connexion** par e-mail et mot de passe ; chaque membre est rattaché à un portefeuille.
+- **Connexion** par nom d'utilisateur et mot de passe (sans e-mail) ; chaque membre est rattaché à un portefeuille.
 - **Tableau de bord** : solde de chaque portefeuille, dépenses totales et du mois, dépenses par catégorie et par mois, dernières opérations.
 - **Opérations** : liste filtrable (portefeuille, type, catégorie, période, recherche), totaux, export CSV.
 - **Saisie** : dépense, entrée, transfert entre portefeuilles, retrait ; choix de la catégorie par icônes.

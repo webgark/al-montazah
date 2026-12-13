@@ -4,6 +4,11 @@ import { SUPABASE_URL, SUPABASE_KEY, DEVISE } from "./config.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const BUCKET = "justificatifs";
+const DOMAINE = "al-montazah.local"; // e-mail technique : <identifiant>@al-montazah.local
+// "Hicham El" -> "hicham.el" (même règle que la fonction serveur)
+const normaliser = (v) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase()
+  .replace(/\s+/g, ".").replace(/[^a-z0-9._-]/g, "").replace(/^[._-]+|[._-]+$/g, "");
+const identifiant = (m) => m?.username || m?.email || "";
 
 // ============ État ============
 const filtresVides = () => ({ wallet: "", kind: "", main: "", du: "", au: "", q: "", photos: false });
@@ -87,9 +92,9 @@ function erreur(e) {
   console.error(e);
   const m = e?.message || String(e);
   if (/row-level security|permission denied|Unauthorized/i.test(m)) return "Action non autorisée pour votre compte.";
-  if (/Invalid login credentials/i.test(m)) return "E-mail ou mot de passe incorrect.";
+  if (/Invalid login credentials/i.test(m)) return "Nom d'utilisateur ou mot de passe incorrect.";
   if (/Email not confirmed/i.test(m)) return "Adresse e-mail non confirmée : ouvrez le lien reçu par e-mail.";
-  if (/already been registered|already exists/i.test(m)) return "Cette adresse e-mail est déjà utilisée.";
+  if (/already been registered|already exists/i.test(m)) return "Cet identifiant est déjà utilisé.";
   return m;
 }
 // Montant signé vu depuis un portefeuille (ou global si walletId vide)
@@ -126,7 +131,9 @@ $("#form-connexion").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target, msg = $(".msg", f), btn = $("button", f);
   msg.textContent = ""; btn.disabled = true;
-  const { error } = await sb.auth.signInWithPassword({ email: f.email.value.trim(), password: f.password.value });
+  const saisie = f.email.value.trim();
+  const email = saisie.includes("@") ? saisie : `${normaliser(saisie)}@${DOMAINE}`;
+  const { error } = await sb.auth.signInWithPassword({ email, password: f.password.value });
   btn.disabled = false;
   if (error) msg.textContent = erreur(error);
 });
@@ -210,7 +217,7 @@ async function charger() {
     etat.membres = membres.data;
     etat.photos = new Map();
     photos.forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
-    $("#sous-titre").textContent = `${etat.moi.display_name || etat.moi.email}${etat.moi.wallet_id ? " · " + nomPf(etat.moi.wallet_id) : ""}${estAdmin() ? " · Admin" : ""}`;
+    $("#sous-titre").textContent = `${etat.moi.display_name || identifiant(etat.moi)}${etat.moi.wallet_id ? " · " + nomPf(etat.moi.wallet_id) : ""}${estAdmin() ? " · Admin" : ""}`;
   } catch (e) { toast(erreur(e)); }
 }
 
@@ -455,7 +462,7 @@ function vuePortefeuilles() {
     <div class="pf-grille">
       ${liste.map((w) => {
         const depMois = etat.operations.filter((o) => estSortie(o) && o.wallet_id === w.id && new Date(o.occurred_at) >= mois).reduce((t, o) => t + Number(o.amount), 0);
-        const membres = etat.membres.filter((m) => m.wallet_id === w.id).map((m) => m.display_name || m.email.split("@")[0]);
+        const membres = etat.membres.filter((m) => m.wallet_id === w.id).map((m) => m.display_name || identifiant(m).split("@")[0]);
         return `<button class="pf-carte ${w.is_active ? "" : "inactif"}" type="button" data-pf="${w.id}" style="background:${GRADIENTS[w.id % GRADIENTS.length]}">
           <div class="pf-haut"><span class="av">${esc(initiales(w.name))}</span><strong>${esc(w.name)}</strong>${w.id === etat.moi.wallet_id ? '<span class="badge">Le mien</span>' : !w.is_active ? '<span class="badge">Inactif</span>' : ""}</div>
           <div><div class="pf-solde num">${nf.format(solde(w.id))}<small>${DEVISE}</small></div><div style="font-size:.8rem;opacity:.85">Solde disponible</div></div>
@@ -480,7 +487,7 @@ function vuePlus() {
       ${estAdmin() ? item("#/admin", "i-users", "#7c3aed", "Administration", "Membres, accès et portefeuilles") : ""}
     </nav>
     <nav class="carte menu" aria-label="Compte">
-      ${item("#/compte", "i-user", "#b45309", "Mon compte", esc(etat.moi.email))}
+      ${item("#/compte", "i-user", "#b45309", "Mon compte", esc(identifiant(etat.moi)))}
       <button type="button" id="plus-deco"><span class="ic-boite" style="background:#c628281f;color:#c62828">${icone("i-logout")}</span><strong>Se déconnecter</strong></button>
     </nav>`;
   $("#plus-deco").addEventListener("click", deconnexion);
@@ -615,7 +622,7 @@ async function ouvrirDetail(id) {
     o.kind === "depense" ? ["Catégorie", esc(o.main_category || "—")] : null,
     o.kind === "depense" && o.category && o.category !== o.main_category ? ["Sous-catégorie", esc(o.category)] : null,
     ["Date", esc(fDateHeure.format(new Date(o.occurred_at)))],
-    auteur ? ["Saisi par", esc(auteur.display_name || auteur.email)] : null,
+    auteur ? ["Saisi par", esc(auteur.display_name || identifiant(auteur))] : null,
   ].filter(Boolean);
   dlgDetail.innerHTML = `
     <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="det-titre">Détail</h2><span class="espace-ic"></span></div>
@@ -841,9 +848,10 @@ function vueAdmin() {
       <div class="carte-tete"><h2>Membres (${etat.membres.length})</h2></div>
       ${etat.membres.map((m) => `
         <div class="membre" data-membre="${m.user_id}">
-          <div class="membre-tete"><span class="av">${esc(initiales(m.display_name || m.email))}</span><div><strong>${esc(m.display_name || "Sans nom")}</strong><span>${esc(m.email)}</span></div></div>
+          <div class="membre-tete"><span class="av">${esc(initiales(m.display_name || identifiant(m)))}</span><div><strong>${esc(m.display_name || "Sans nom")}</strong><span>${m.username ? "Identifiant : " + esc(m.username) : esc(m.email) + " (pas encore d'identifiant)"}</span></div></div>
           <div class="membre-champs">
             <label class="champ">Nom<input name="display_name" value="${esc(m.display_name)}"></label>
+            <label class="champ">Identifiant de connexion<input name="username" value="${esc(m.username || "")}" autocapitalize="none" spellcheck="false" placeholder="ex. hicham"></label>
             <label class="champ">Portefeuille<select name="wallet_id">${optsPf(m.wallet_id)}</select></label>
             <label class="champ">Rôle<select name="role" ${m.user_id === etat.moi.user_id ? "disabled" : ""}><option value="membre">Membre</option><option value="admin" ${m.role === "admin" ? "selected" : ""}>Administrateur</option></select></label>
           </div>
@@ -857,11 +865,11 @@ function vueAdmin() {
 
     <section class="carte">
       <h2>Ajouter un membre</h2>
-      <p class="aide" style="margin:.35rem 0 .9rem">Le compte est actif immédiatement, sans e-mail de confirmation. Transmettez l'e-mail et le mot de passe à la personne ; elle pourra le changer dans « Mon compte ».</p>
+      <p class="aide" style="margin:.35rem 0 .9rem">Aucun e-mail n'est nécessaire : la personne se connecte avec son <strong>identifiant</strong> et son <strong>mot de passe</strong>. Elle pourra changer le mot de passe dans « Mon compte ».</p>
       <form id="form-membre" class="grille2">
         <label class="champ">Nom<input name="display_name" required></label>
-        <label class="champ">E-mail<input type="email" name="email" required></label>
-        <label class="champ">Mot de passe<input name="password" minlength="8" required value="${motDePasseAleatoire()}"></label>
+        <label class="champ">Identifiant de connexion<input name="username" required autocapitalize="none" spellcheck="false" placeholder="ex. hicham"></label>
+        <label class="champ">Mot de passe<input name="password" minlength="6" required value="${motDePasseAleatoire()}"></label>
         <label class="champ">Portefeuille<select name="wallet_id">${optsPf(null)}</select></label>
         <label class="champ">Rôle<select name="role"><option value="membre">Membre</option><option value="admin">Administrateur</option></select></label>
         <button class="btn btn-principal" type="submit" style="align-self:end">Créer le compte</button>
@@ -896,9 +904,14 @@ function vueAdmin() {
           if (uid !== etat.moi.user_id) maj.role = $("[name=role]", bloc).value;
           const { error } = await sb.from("members").update(maj).eq("user_id", uid);
           if (error) throw error;
-          toast("Membre mis à jour");
+          const m = etat.membres.find((x) => x.user_id === uid);
+          const nouvel = normaliser($("[name=username]", bloc).value);
+          if (nouvel && nouvel !== (m?.username || "")) {
+            await fonctionAdmin({ action: "identifiant", user_id: uid, username: nouvel });
+            toast(`Enregistré. Identifiant de connexion : ${nouvel}`);
+          } else toast("Membre mis à jour");
         } else if (b.dataset.act === "mdp") {
-          const pw = prompt("Nouveau mot de passe (8 caractères min.) :", motDePasseAleatoire());
+          const pw = prompt("Nouveau mot de passe (6 caractères min.) :", motDePasseAleatoire());
           if (!pw) return;
           await fonctionAdmin({ action: "mot_de_passe", user_id: uid, password: pw });
           toast("Mot de passe modifié");
@@ -918,12 +931,17 @@ function vueAdmin() {
     const f = e.target, btn = $("button", f), msg = $("#msg-membre");
     msg.className = "msg"; msg.textContent = ""; btn.disabled = true;
     try {
-      await fonctionAdmin({ action: "creer", display_name: f.display_name.value, email: f.email.value, password: f.password.value, wallet_id: f.wallet_id.value || null, role: f.role.value });
-      const info = `Compte créé : ${f.email.value} — mot de passe : ${f.password.value}. Notez ces identifiants.`;
+      const r = await fonctionAdmin({ action: "creer", display_name: f.display_name.value, username: f.username.value, password: f.password.value, wallet_id: f.wallet_id.value || null, role: f.role.value });
+      const info = `Compte créé. Nom d'utilisateur : ${r.username} — mot de passe : ${f.password.value}. Notez-les et transmettez-les à la personne.`;
       await rafraichir();
       const m = $("#msg-membre"); m.className = "msg ok"; m.textContent = info;
     } catch (err) { msg.textContent = erreur(err); btn.disabled = false; }
   });
+
+  // Identifiant proposé à partir du nom
+  const fm = $("#form-membre");
+  fm.display_name.addEventListener("input", () => { if (!fm.username.dataset.touche) fm.username.value = normaliser(fm.display_name.value.split(" ")[0]); });
+  fm.username.addEventListener("input", () => (fm.username.dataset.touche = "1"));
 
   $$("tr[data-wallet]").forEach((tr) => $("[data-act=pf]", tr).addEventListener("click", async () => {
     const { error } = await sb.from("wallets").update({ name: $("[name=name]", tr).value.trim(), is_active: $("[name=is_active]", tr).checked }).eq("id", Number(tr.dataset.wallet));
@@ -950,7 +968,7 @@ async function fonctionAdmin(corps) {
 }
 function motDePasseAleatoire() {
   const a = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-  return "Mtz-" + [...crypto.getRandomValues(new Uint32Array(10))].map((n) => a[n % a.length]).join("");
+  return [...crypto.getRandomValues(new Uint32Array(8))].map((n) => a[n % a.length]).join("");
 }
 async function rechargerMoi() {
   const { data } = await sb.from("members").select("*").eq("user_id", etat.session.user.id).maybeSingle();
@@ -961,12 +979,12 @@ async function rechargerMoi() {
 function vueCompte() {
   $("#vue").innerHTML = `
     <section class="carte" style="max-width:560px">
-      <div class="membre-tete" style="margin-bottom:1rem"><span class="av">${esc(initiales(etat.moi.display_name || etat.moi.email))}</span>
-        <div><strong>${esc(etat.moi.display_name || "—")}</strong><span>${esc(etat.moi.email)} · ${estAdmin() ? "Administrateur" : "Membre"}</span><span>${etat.moi.wallet_id ? `Portefeuille : <strong style="display:inline">${esc(nomPf(etat.moi.wallet_id))}</strong>` : "Aucun portefeuille attribué"}</span></div></div>
+      <div class="membre-tete" style="margin-bottom:1rem"><span class="av">${esc(initiales(etat.moi.display_name || identifiant(etat.moi)))}</span>
+        <div><strong>${esc(etat.moi.display_name || "—")}</strong><span>${etat.moi.username ? "Identifiant : " + esc(etat.moi.username) : esc(etat.moi.email)} · ${estAdmin() ? "Administrateur" : "Membre"}</span><span>${etat.moi.wallet_id ? `Portefeuille : <strong style="display:inline">${esc(nomPf(etat.moi.wallet_id))}</strong>` : "Aucun portefeuille attribué"}</span></div></div>
       <form id="form-mdp" class="pile">
         <h2>Changer le mot de passe</h2>
-        <label class="champ">Nouveau mot de passe<input type="password" name="p1" minlength="8" autocomplete="new-password" required></label>
-        <label class="champ">Confirmer<input type="password" name="p2" minlength="8" autocomplete="new-password" required></label>
+        <label class="champ">Nouveau mot de passe<input type="password" name="p1" minlength="6" autocomplete="new-password" required></label>
+        <label class="champ">Confirmer<input type="password" name="p2" minlength="6" autocomplete="new-password" required></label>
         <button class="btn btn-principal" type="submit">Mettre à jour</button>
         <p class="msg" role="alert"></p>
       </form>
