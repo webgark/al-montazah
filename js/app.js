@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142344"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142350"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
@@ -859,7 +859,7 @@ async function vueSauvegardes() {
     </section>
     <section class="carte">
       <h2>Sauvegardes automatiques</h2>
-      <p class="aide" style="margin:.3rem 0 .6rem">Une copie est faite automatiquement chaque dimanche vers 4 h du matin. Les 8 dernières sont gardées.</p>
+      <p class="aide" style="margin:.3rem 0 .6rem">Une copie est faite automatiquement chaque dimanche vers 3 h du matin. Les 8 dernières sont gardées.</p>
       <div id="sv-liste" class="liste-sauv">${squelette()}</div>
     </section>`;
   $("#sv-maintenant").addEventListener("click", (e) => telechargerSauvegarde(e.currentTarget, null));
