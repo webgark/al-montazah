@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142011"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142019"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
@@ -475,6 +475,7 @@ function ligneOp(o, wid) {
   const nbPhotos = etat.photos.get(o.id)?.length || 0;
   const titre = o.kind === "transfert" ? `${esc(nomPf(o.wallet_id))} → ${esc(nomPf(o.to_wallet_id))}`
     : o.kind === "depense" ? esc(o.category && o.category !== o.main_category ? o.category : o.main_category || "Dépense")
+    : o.kind === "entree" && o.category && o.main_category !== "Ajout de solde" ? esc(o.category)
     : TYPES[o.kind];
   const sous = [
     o.kind === "depense" && o.category && o.category !== o.main_category ? esc(o.main_category) : "",
