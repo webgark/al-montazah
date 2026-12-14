@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612131346"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612141925"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
@@ -245,8 +245,26 @@ async function connexionHorsLigne(email, mdp) {
 }
 
 // ============ Authentification ============
+// Le site n'est plus utilisable dans un navigateur : seulement dans l'application Android
+function estApplication() {
+  const natif = !!window.Capacitor?.isNativePlatform?.() || /; wv\)/.test(navigator.userAgent);
+  if (natif) localStorage.setItem("mz_apk", "1");
+  return natif || localStorage.getItem("mz_apk") === "1";
+}
+function afficherSeulementApk() {
+  document.body.innerHTML = `
+    <section class="auth"><div class="auth-carte" style="text-align:center;align-items:center">
+      <div class="marque"><span class="logo" aria-hidden="true"></span><div style="text-align:left"><strong>Al Montazah</strong><small>Suivi des dépenses du chantier</small></div></div>
+      <h1 style="font-size:1.25rem">Disponible uniquement dans l'application Android</h1>
+      <p class="aide">Téléchargez l'application, installez-la puis connectez-vous avec votre nom d'utilisateur et votre mot de passe.</p>
+      <a class="btn btn-principal btn-large" href="${APK_URL}" style="width:100%;text-decoration:none">Télécharger l'application</a>
+      <p class="aide">Si le téléphone le demande, autorisez l'installation depuis des « sources inconnues ».</p>
+    </div></section>`;
+}
+
 async function demarrer() {
-  if (window.Capacitor?.isNativePlatform?.()) $("#lien-apk")?.remove();
+  if (!estApplication()) { afficherSeulementApk(); return; }
+  $("#lien-apk")?.remove();
   let data = { session: null }, errSession = null;
   try { const r = await sb.auth.getSession(); data = r.data; errSession = r.error; } catch (e) { errSession = e; }
   etat.session = data?.session || ((!navigator.onLine || (errSession && estErreurReseau(errSession))) ? sessionLocale() : null);
