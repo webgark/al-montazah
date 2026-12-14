@@ -1,0 +1,4 @@
+-- Chaque mois (échéances passées 1-73 et futures automatiques) :
+--   entrée « Versement mensuel pour le crédit » (= mensualité) dans le portefeuille du crédit,
+--   puis 2 dépenses « Crédit immobilier » : « Remboursement du capital » et « Intérêts, TVA et assurance (banque) ».
+-- Le solde du portefeuille ne change donc pas. Fonction public.mz_payer_echeances() mise à jour (pg_cron quotidien).
