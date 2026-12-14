@@ -426,3 +426,14 @@ dialog{color:var(--texte)}
 .contrib-detail li{display:flex;justify-content:space-between;gap:.75rem;padding:.45rem 0;border-top:1px solid var(--ligne);font-size:.92rem}
 .contrib-detail li span{color:var(--doux)}
 .contrib-reste strong{color:var(--doux)}
+
+/* ---- Projets ---- */
+.btn-projet{display:inline-flex;align-items:center;gap:.25rem;margin:0 0 .15rem;padding:.15rem .55rem .15rem .6rem;min-height:28px;border:0;border-radius:99px;background:rgba(255,255,255,.16);color:#fff;font:inherit;font-size:.75rem;font-weight:700;cursor:pointer}
+.btn-projet .ic{width:14px;height:14px;transform:rotate(90deg)}
+.projet-carte{display:flex;align-items:center;gap:.85rem}
+.projet-carte .contrib-avatar{background:#0e7490}
+.projet-carte.actuel{outline:2px solid var(--primaire);outline-offset:-2px}
+.projet-chiffres{display:flex;flex-wrap:wrap;gap:.2rem .8rem;margin-top:.15rem}
+.projet-actions{display:flex;gap:.5rem;margin-top:.75rem;flex-wrap:wrap}
+tr[data-wallet] input[name=name]{min-width:7.5rem}
+tr[data-wallet] select[name=proprietaire]{min-width:8rem}
