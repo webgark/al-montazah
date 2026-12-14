@@ -59,8 +59,54 @@ function styleCat(op) {
   if (op.kind === "retrait") return ["c-retrait", "#9a5b00"];
   return styleMain(op.main_category);
 }
+// Pour une nouvelle catégorie : l'icône est devinée à partir de son nom (puis de ses sous-catégories)
+const DEVINE_CAT = [
+  ["c-carburant", "#c2410c", "essence carburant gasoil gazoil diesel benzine mazout بنزين ليصانص"],
+  ["c-cafe", "#92400e", "cafe café qahwa 9hawi 9ahwa قهوة"],
+  ["c-couverts", "#ea580c", "restaurant resto snack repas dejeuner diner pizza tacos ماكلة_برا"],
+  ["c-panier", "#15803d", "alimentation aliment course epicerie souk marche supermarche nourriture makla mekla 5odra khodra legume fruit viande poisson pain حانوت ماكلة خضرة سوق لحم"],
+  ["c-avion", "#0284c7", "voyage vacance avion hotel safar billet سفر"],
+  ["c-voiture", "#c2410c", "transport voiture moto taxi bus tram train parking peage auto tomobil tonobil طوموبيل موطور"],
+  ["c-electricite", "#ca8a04", "electricite lumiere daw ضو كهرباء"],
+  ["c-eau", "#0284c7", "eau lma= plomberie الما"],
+  ["c-telephone", "#1c5fb4", "telephone recharge internet mobile wifi abonnement fibre forfait netflix spotify youtube tilifon تليفون"],
+  ["c-ordinateur", "#334155", "ordinateur informatique pc= laptop logiciel"],
+  ["c-vetement", "#a21caf", "vetement habit chaussure lbass lbas mode لباس حوايج"],
+  ["c-beaute", "#be185d", "coiffeur hammam beaute cosmetique parfum coiffure حجامة حمام"],
+  ["c-sante", "#dc2626", "sante medecin pharmacie docteur hopital clinique dentiste analyse radio dwa tbib medicament دوا طبيب صحة"],
+  ["c-ecole", "#4f46e5", "ecole etude formation cours universite livre scolaire education 9raya qraya قراية مدرسة"],
+  ["c-cadeau", "#db2777", "cadeau hdiya mariage anniversaire fete عرس هدية"],
+  ["c-famille", "#db2777", "famille enfant bebe parent wlad drari عائلة ولاد"],
+  ["c-sport", "#0f766e", "sport gym foot fitness club رياضة"],
+  ["c-loisirs", "#d97706", "loisir sortie cinema jeu divertissement plage nzaha نزاهة"],
+  ["c-dons", "#0e7490", "dons donation sadaqa sada9a zakat religion mosquee aid= omra hajj صدقة زكاة عيد"],
+  ["c-animal", "#65a30d", "animal chat= chats chien veterinaire oiseau mouton"],
+  ["c-outils", "#475569", "reparation entretien outil bricolage garage mecanique"],
+  ["c-banque", "#7c3aed", "banque credit pret dette remboursement kridi كريدي"],
+  ["c-argent", "#15803d", "epargne salaire argent cash especes flouss فلوس"],
+  ["c-factures", "#be185d", "facture impot taxe administratif papier dossier vignette"],
+  ["c-maison", "#b45309", "logement loyer maison appartement kra= kira dar= meuble electromenager gaz بوطة كرا دار"],
+  ["c-construction", "#b45309", "construction chantier travaux ciment maconnerie batiment"],
+  ["c-terrain", "#4d7c0f", "terrain ard= ارض"],
+  ["c-gardien", "#3730a3", "securite gardien assurance"],
+  ["c-zellige", "#0f766e", "finition peinture zellige deco"],
+  ["c-aluminium", "#475569", "menuiserie aluminium fenetre porte"],
+].map(([ic, coul, mots]) => [ic, coul, mots.split(" ").map((m) => m.replace(/_/g, " ").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase())]);
+function devinerStyle(texte) {
+  const t = " " + String(texte || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9؀-ۿ]+/g, " ") + " ";
+  const a = (m) => m.endsWith("=") ? [" " + m.slice(0, -1) + " ", " ال" + m.slice(0, -1) + " "] : [" " + m, " ال" + m];
+  for (const [ic, coul, mots] of DEVINE_CAT) if (mots.some((m) => a(m).some((x) => t.includes(x)))) return [ic, coul];
+  return null;
+}
 function styleMain(main) {
   if (STYLE_CAT[main]) return STYLE_CAT[main];
+  let st = devinerStyle(main);
+  if (!st) {
+    let sous = [];
+    try { sous = (etat.categories ?? []).filter((c) => c.main === main).map((c) => c.name); } catch { /* pas encore chargé */ }
+    for (const n of sous) if ((st = devinerStyle(n))) break;
+  }
+  if (st) return st;
   let h = 0; for (const c of String(main || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return ["c-divers", PALETTE_SUPP[h % PALETTE_SUPP.length]];
 }
@@ -83,7 +129,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142352"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142355"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
