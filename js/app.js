@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142328"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142332"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
@@ -91,6 +91,16 @@ const themeProjet = (id = projetCourant()) => {
   const i = Math.max(0, autres.indexOf(id));
   return THEMES_PROJET[1 + (i % (THEMES_PROJET.length - 1))];
 };
+// Apparence : auto (selon le téléphone), clair ou sombre
+const themeChoisi = () => localStorage.getItem("mz_theme") || "auto";
+const estSombre = () => themeChoisi() === "sombre" || (themeChoisi() === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+function appliquerTheme() {
+  const c = themeChoisi();
+  if (c === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = c;
+  if (etat.brut) appliquerProjet();
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => appliquerTheme());
+appliquerTheme();
 const nomProjet = (id = projetCourant()) => (etat.projets || []).find((p) => p.id === id)?.nom ?? "Al Montazah";
 // Portefeuille de l'utilisateur dans le projet affiché
 function monPf() {
@@ -123,8 +133,13 @@ function appliquerProjet() {
   const bp = document.getElementById("btn-projet");
   const [c1, c2, c3] = themeProjet();
   const r = document.documentElement.style;
-  r.setProperty("--primaire", c1); r.setProperty("--primaire-2", c2); r.setProperty("--primaire-f", c3);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", c1);
+  const sombre = estSombre();
+  r.setProperty("--primaire", sombre ? `color-mix(in srgb, ${c1} 75%, #fff)` : c1);
+  r.setProperty("--primaire-2", sombre ? `color-mix(in srgb, ${c2} 70%, #fff)` : c2);
+  r.setProperty("--primaire-f", sombre ? `color-mix(in srgb, ${c1} 26%, #151b18)` : c3);
+  r.setProperty("--primaire-plein", c1);
+  r.setProperty("--entete", sombre ? `color-mix(in srgb, ${c1} 62%, #0b0f0d)` : c1);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", sombre ? "#0f1412" : c1);
   if (bp) {
     bp.innerHTML = `<span class="bp-av">${esc(nomProjet().slice(0, 1).toUpperCase())}</span><span class="bp-txt"><small>Projet</small><strong>${esc(nomProjet())}</strong></span><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg>`;
     bp.setAttribute("aria-label", `Projet : ${nomProjet()}. Changer de projet`);
@@ -429,10 +444,53 @@ async function entrer() {
   etat.accueilPf = moi.wallet_id ? String(moi.wallet_id) : "";
   construireNav();
   $("#app").hidden = false;
+  $("#vue").innerHTML = squelette();
   await charger();
   routeur();
   synchroniser();
 }
+function squelette() {
+  const b = (h, w = "100%") => `<span class="sq" style="height:${h};width:${w}"></span>`;
+  return `<div class="squelette" aria-busy="true" aria-label="Chargement">
+    <div class="sq-ligne">${b("40px", "22%")}${b("40px", "26%")}${b("40px", "24%")}</div>
+    <div class="sq-carte">${b("14px", "40%")}${b("44px", "70%")}${b("14px", "50%")}</div>
+    ${[1, 2, 3, 4, 5].map(() => `<div class="sq-op">${b("44px", "44px")}<div style="flex:1;display:grid;gap:.4rem">${b("14px", "60%")}${b("12px", "40%")}</div>${b("16px", "22%")}</div>`).join("")}
+  </div>`;
+}
+
+// Tirer vers le bas pour actualiser
+(() => {
+  let y0 = null, dy = 0, actif = false;
+  const ind = document.createElement("div");
+  ind.id = "tirer"; ind.setAttribute("aria-hidden", "true");
+  ind.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>';
+  document.body.append(ind);
+  const ouvert = () => document.querySelector("dialog[open]");
+  addEventListener("touchstart", (e) => {
+    if ($("#app").hidden || ouvert() || scrollY > 0 || actif) return;
+    y0 = e.touches[0].clientY; dy = 0;
+  }, { passive: true });
+  addEventListener("touchmove", (e) => {
+    if (y0 === null) return;
+    dy = Math.max(0, e.touches[0].clientY - y0);
+    if (scrollY > 0) { y0 = null; ind.style.cssText = ""; return; }
+    const d = Math.min(dy * 0.5, 80);
+    ind.style.transform = `translate(-50%, ${d - 50}px) rotate(${d * 4}deg)`;
+    ind.style.opacity = String(Math.min(1, d / 60));
+    ind.classList.toggle("pret", d >= 60);
+  }, { passive: true });
+  addEventListener("touchend", async () => {
+    if (y0 === null) return;
+    const pret = Math.min(dy * 0.5, 80) >= 60;
+    y0 = null;
+    if (!pret) { ind.style.cssText = ""; ind.classList.remove("pret"); return; }
+    actif = true; vibrer(15);
+    ind.classList.add("tourne"); ind.style.transform = "translate(-50%, 18px)"; ind.style.opacity = "1";
+    try { await rafraichir(); } finally {
+      actif = false; ind.classList.remove("tourne", "pret"); ind.style.cssText = "";
+    }
+  });
+})();
 
 // ============ Données ============
 async function chargerTout(table, select, ordre) {
@@ -540,7 +598,10 @@ function routeur() {
   $("#titre-page").textContent = ROUTES[route].titre;
   $("#barre-actions").innerHTML = "";
   ROUTES[route].vue();
-  $("#vue").focus({ preventScroll: true });
+  const v = $("#vue");
+  if (etat.derniereRoute !== route) { v.classList.remove("entre"); void v.offsetWidth; v.classList.add("entre"); scrollTo({ top: 0 }); }
+  etat.derniereRoute = route;
+  v.focus({ preventScroll: true });
 }
 const rafraichir = async () => { await charger(); routeur(); };
 
@@ -1986,6 +2047,13 @@ function vueCompte() {
     <section class="carte" style="max-width:560px">
       <div class="membre-tete" style="margin-bottom:1rem"><span class="av">${esc(initiales(etat.moi.display_name || identifiant(etat.moi)))}</span>
         <div><strong>${esc(etat.moi.display_name || "—")}</strong><span>${etat.moi.username ? "Identifiant : " + esc(etat.moi.username) : esc(etat.moi.email)} · ${estAdmin() ? "Administrateur" : "Membre"}</span><span>${monPf() ? `Portefeuille : <strong style="display:inline">${esc(nomPf(monPf()))}</strong>` : "Aucun portefeuille attribué"}</span></div></div>
+      <div class="pile" style="margin-bottom:1.2rem">
+        <h2>Apparence</h2>
+        <div class="segment segment-3" role="radiogroup" aria-label="Apparence">
+          ${[["auto", "Automatique"], ["clair", "Clair"], ["sombre", "Sombre"]].map(([v, l]) => `<label><input type="radio" name="theme" value="${v}" ${themeChoisi() === v ? "checked" : ""}><span>${l}</span></label>`).join("")}
+        </div>
+        <p class="aide">« Automatique » suit le réglage du téléphone.</p>
+      </div>
       <form id="form-mdp" class="pile">
         <h2>Changer le mot de passe</h2>
         <label class="champ">Nouveau mot de passe<input type="password" name="p1" minlength="6" autocomplete="new-password" required></label>
@@ -2005,6 +2073,7 @@ function vueCompte() {
     f.reset(); msg.className = "msg ok"; msg.textContent = "Mot de passe mis à jour.";
   });
   $("#btn-deconnexion").addEventListener("click", deconnexion);
+  $$("input[name=theme]").forEach((r) => r.addEventListener("change", () => { localStorage.setItem("mz_theme", r.value); appliquerTheme(); vibrer(8); }));
 }
 
 // Clic sur une catégorie (n'importe quelle vue) : voir toutes ses opérations
