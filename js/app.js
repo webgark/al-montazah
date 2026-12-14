@@ -129,7 +129,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142355"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142358"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
@@ -1259,7 +1259,7 @@ function ouvrirEditionCat({ main = "", sous, renommer = false }) {
   $$("[data-fermer]", dlg).forEach((b) => b.addEventListener("click", () => dlg.close()));
   $("#form-cat", dlg).addEventListener("submit", async (e) => {
     e.preventDefault();
-    const nm = e.target.main.value.trim(), ns = e.target.name?.value.trim();
+    const nm = e.target.elements.main.value.trim(), ns = e.target.elements.namedItem("name")?.value.trim();
     const btn = e.submitter; if (btn) btn.disabled = true;
     try {
       if (mode === "ajout") {
