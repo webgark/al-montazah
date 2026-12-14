@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612141938"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142011"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
@@ -386,6 +386,13 @@ async function charger() {
       chargerTout("transaction_photos", "id,transaction_id,path", null),
     ]);
     for (const r of [pf, soldes, cats, membres]) if (r.error) throw r.error;
+    const [terr, cre, ech, fin] = await Promise.all([
+      sb.from("terrains").select("*").order("id"),
+      sb.from("credits").select("*").order("id"),
+      sb.from("credit_echeances").select("credit_id,n,date_echeance,mensualite,capital,interets,tva,assurance,capital_restant,statut").order("credit_id").order("n"),
+      sb.from("terrain_financements").select("*").order("id"),
+    ]);
+    etat.terrains = terr.data || []; etat.credits = cre.data || []; etat.echeances = ech.data || []; etat.financements = fin.data || [];
     const pref = await sb.from("preferences").select("pf_exclus").eq("user_id", etat.moi.user_id).maybeSingle();
     etat.pfExclus = new Set((pref.data?.pf_exclus || []).map(Number));
     etat.portefeuilles = pf.data;
@@ -396,7 +403,7 @@ async function charger() {
     etat.photos = new Map();
     photos.forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
     etat.horsLigne = false;
-    cacheEcrire(`donnees-${etat.moi.user_id}`, { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, membres: etat.membres, photos: photos, exclus: [...etat.pfExclus], le: Date.now() });
+    cacheEcrire(`donnees-${etat.moi.user_id}`, { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, membres: etat.membres, photos: photos, exclus: [...etat.pfExclus], terrains: etat.terrains, credits: etat.credits, echeances: etat.echeances, financements: etat.financements, le: Date.now() });
     $("#sous-titre").textContent = `${etat.moi.display_name || identifiant(etat.moi)}${etat.moi.wallet_id ? " · " + nomPf(etat.moi.wallet_id) : ""}${estAdmin() ? " · Admin" : ""}`;
   } catch (e) {
     const snap = estErreurReseau(e) ? await cacheLire(`donnees-${etat.moi.user_id}`) : null;
@@ -404,6 +411,7 @@ async function charger() {
     else {
       etat.horsLigne = true;
       etat.portefeuilles = snap.pf; etat.soldes = snap.soldes; etat.categories = snap.cats; etat.operations = snap.ops; etat.membres = snap.membres;
+      etat.terrains = snap.terrains || []; etat.credits = snap.credits || []; etat.echeances = snap.echeances || []; etat.financements = snap.financements || [];
       etat.pfExclus = new Set(snap.exclus || []);
       etat.photos = new Map();
       (snap.photos || []).forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
@@ -421,6 +429,7 @@ const ROUTES = {
   portefeuilles: { titre: "Portefeuilles", ic: "i-wallet", vue: () => vuePortefeuilles() },
   operations: { titre: "Recherche", ic: "i-search", vue: () => vueOperations() },
   categories: { titre: "Catégories", ic: "i-tags", vue: () => vueCategories() },
+  credits: { titre: "Crédits & terrain", ic: "c-banque", vue: () => vueCredits() },
   admin: { titre: "Administration", ic: "i-users", vue: () => vueAdmin(), admin: true },
   compte: { titre: "Mon compte", ic: "i-user", vue: () => vueCompte() },
   plus: { titre: "Plus", ic: "i-more", vue: () => vuePlus() },
@@ -429,7 +438,7 @@ const ROUTES = {
 function construireNav() {
   const peutSaisir = estAdmin() || !!etat.moi.wallet_id;
   const lien = (r) => `<a href="#/${r}" data-route="${r}">${icone(ROUTES[r].ic)}<span>${ROUTES[r].titre}</span></a>`;
-  $("#nav").innerHTML = ["accueil", "stats", "portefeuilles", "operations", "categories", ...(estAdmin() ? ["admin"] : []), "compte"].map(lien).join("");
+  $("#nav").innerHTML = ["accueil", "stats", "portefeuilles", "operations", "categories", "credits", ...(estAdmin() ? ["admin"] : []), "compte"].map(lien).join("");
   $("#nav-bas").innerHTML = `${lien("accueil")}${lien("stats")}
     ${peutSaisir ? `<button class="fab" type="button" data-nouvelle aria-label="Nouvelle opération">${icone("i-plus")}</button>` : "<span></span>"}
     ${lien("portefeuilles")}${lien("plus")}`;
@@ -441,7 +450,7 @@ function routeur() {
   if (!etat.moi) return;
   let route = location.hash.replace(/^#\/?/, "").split("/")[0] || "accueil";
   if (!ROUTES[route] || (ROUTES[route].admin && !estAdmin())) route = "accueil";
-  const actif = ["operations", "categories", "admin", "compte"].includes(route) ? "plus" : route;
+  const actif = ["operations", "categories", "credits", "admin", "compte"].includes(route) ? "plus" : route;
   $$("[data-route]").forEach((a) => {
     const courant = a.closest("#nav-bas") ? a.dataset.route === actif : a.dataset.route === route;
     courant ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
@@ -689,6 +698,7 @@ function vuePlus() {
     <nav class="carte menu" aria-label="Plus d'options">
       ${item("#/operations", "i-search", "#1c5fb4", "Recherche et export", "Filtrer toutes les opérations, exporter en CSV")}
       ${item("#/categories", "i-tags", "#0b7a55", "Catégories", "Catégories et sous-catégories de dépenses")}
+      ${item("#/credits", "c-banque", "#7c3aed", "Crédits & terrain", "Échéances des crédits, capital restant, financement du terrain")}
       ${estAdmin() ? item("#/admin", "i-users", "#7c3aed", "Administration", "Membres, accès et portefeuilles") : ""}
     </nav>
     ${window.Capacitor?.isNativePlatform?.() ? "" : `<nav class="carte menu" aria-label="Application">
@@ -962,6 +972,82 @@ function ouvrirEditionCat({ main = "", sous, renommer = false }) {
   });
   dlg.showModal();
   (mode === "ajout" && main ? $("[name=name]", dlg) : $("[name=main]", dlg)).focus();
+}
+
+// ============ Vue : Crédits & terrain ============
+const fDateCourte = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" });
+const dateEch = (d) => fDateCourte.format(new Date(`${d}T12:00:00`));
+const TYPES_FIN = { credit: ["Crédit", "#7c3aed"], cash: ["Espèces", "#0b7a55"], apport: ["Apport", "#b45309"] };
+
+function resumeCredit(c) {
+  const ech = etat.echeances.filter((e) => e.credit_id === c.id);
+  const payees = ech.filter((e) => e.statut !== "a_venir");
+  const somme = (l, k) => l.reduce((t, e) => t + Number(e[k]), 0);
+  const derniere = payees[payees.length - 1];
+  const prochaine = ech.find((e) => e.statut === "a_venir");
+  return {
+    ech, payees, prochaine, fin: ech[ech.length - 1],
+    restant: derniere ? Number(derniere.capital_restant) : Number(c.montant),
+    capitalPaye: somme(payees, "capital"),
+    fraisPayes: somme(payees, "interets") + somme(payees, "tva") + somme(payees, "assurance"),
+    totalPaye: somme(payees, "mensualite"),
+    resteAPayer: somme(ech.filter((e) => e.statut === "a_venir"), "mensualite"),
+  };
+}
+
+function vueCredits() {
+  etat.creditOuvert ??= null;
+  const terrain = etat.terrains[0];
+  const fins = terrain ? etat.financements.filter((f) => f.terrain_id === terrain.id) : [];
+  const totFin = fins.reduce((t, f) => t + Number(f.montant), 0);
+  $("#vue").innerHTML = `
+    ${terrain ? `<section class="carte">
+      <div class="carte-tete"><h2>${esc(terrain.nom)}</h2><strong class="num">${mad(terrain.prix)}</strong></div>
+      ${terrain.notes ? `<p class="aide">${esc(terrain.notes)}</p>` : ""}
+      <div class="cat-barre-pile" style="margin:.8rem 0" aria-hidden="true">${fins.map((f) => `<span style="flex:${Number(f.montant)};background:${(TYPES_FIN[f.type] || TYPES_FIN.cash)[1]}"></span>`).join("")}</div>
+      <ul class="fin-liste">${fins.map((f) => {
+        const c = etat.credits.find((x) => x.id === f.credit_id);
+        const r = c ? resumeCredit(c) : null;
+        return `<li><span class="cat-point" style="--c:${(TYPES_FIN[f.type] || TYPES_FIN.cash)[1]}"></span>
+          <span class="cat-info"><strong>${esc(f.libelle)}</strong>${r ? `<span class="aide">Capital restant : ${mad(r.restant)}</span>` : ""}</span>
+          <span class="cat-montant"><strong class="num">${court(f.montant)}</strong><span class="aide">${Math.round((Number(f.montant) / (totFin || 1)) * 100)} %</span></span></li>`;
+      }).join("")}</ul>
+    </section>` : ""}
+    ${etat.credits.map((c) => {
+      const r = resumeCredit(c);
+      const pct = Math.round((r.payees.length / c.nb_echeances) * 100);
+      const ouvert = etat.creditOuvert === c.id;
+      return `<section class="carte credit">
+        <div class="carte-tete"><div><h2>${esc(c.nom)}</h2><p class="aide">${mad(c.montant)} · ${c.nb_echeances} mois · taux ${String(c.taux_nominal).replace(".", ",")} % HT · payé depuis ${esc(nomPf(c.wallet_id))}</p></div></div>
+        <div class="credit-prog"><div class="cat-jauge" style="--c:#7c3aed;height:10px"><span style="width:${pct}%"></span></div>
+          <p class="aide"><strong>${r.payees.length}</strong> / ${c.nb_echeances} échéances payées (${pct} %)</p></div>
+        <div class="credit-chiffres">
+          <div><span class="aide">Capital restant</span><strong class="num">${mad(r.restant)}</strong></div>
+          <div><span class="aide">Capital remboursé</span><strong class="num">${mad(r.capitalPaye)}</strong></div>
+          <div><span class="aide">Intérêts, TVA, assurance payés</span><strong class="num">${mad(r.fraisPayes)}</strong></div>
+          <div><span class="aide">Reste à payer</span><strong class="num">${mad(r.resteAPayer)}</strong></div>
+        </div>
+        ${r.prochaine ? `<div class="credit-prochaine"><span>Prochaine échéance <strong>${dateEch(r.prochaine.date_echeance)}</strong> (n° ${r.prochaine.n})</span><strong class="num">${mad(r.prochaine.mensualite)}</strong></div>
+          <p class="aide">Enregistrée automatiquement ce jour-là comme dépense du portefeuille ${esc(nomPf(c.wallet_id))}. Fin du crédit : ${dateEch(r.fin.date_echeance)}.</p>`
+          : `<div class="credit-prochaine fini">Crédit entièrement remboursé</div>`}
+        <button class="pilule" type="button" data-tableau="${c.id}" aria-expanded="${ouvert}">${icone("i-list")}${ouvert ? "Masquer" : "Voir"} le tableau d'amortissement</button>
+        ${ouvert ? `<div class="table-wrap"><table class="tableau-amort">
+          <thead><tr><th>N°</th><th>Échéance</th><th class="montant">Mensualité</th><th class="montant">Capital</th><th class="montant">Intérêts HT</th><th class="montant">TVA</th><th class="montant">Assurance</th><th class="montant">Capital restant</th><th>État</th></tr></thead>
+          <tbody>${r.ech.map((e) => `<tr class="${e === r.prochaine ? "prochaine" : e.statut === "a_venir" ? "" : "payee"}">
+            <td>${e.n}</td><td>${dateEch(e.date_echeance)}</td><td class="montant num">${nf.format(e.mensualite)}</td><td class="montant num">${nf.format(e.capital)}</td>
+            <td class="montant num">${nf.format(e.interets)}</td><td class="montant num">${nf.format(e.tva)}</td><td class="montant num">${nf.format(e.assurance)}</td>
+            <td class="montant num">${nf.format(e.capital_restant)}</td>
+            <td>${e.statut === "a_venir" ? (e === r.prochaine ? '<span class="badge-attente">Prochaine</span>' : "À venir") : '<span class="badge-payee">Payée</span>'}</td></tr>`).join("")}</tbody>
+        </table></div>` : ""}
+      </section>`;
+    }).join("")}
+    ${!terrain && !etat.credits.length ? `<p class="carte aide">Aucun crédit enregistré.</p>` : ""}`;
+  $$("[data-tableau]").forEach((b) => b.addEventListener("click", () => {
+    const id = Number(b.dataset.tableau);
+    etat.creditOuvert = etat.creditOuvert === id ? null : id;
+    vueCredits();
+    if (etat.creditOuvert) $(".tableau-amort tr.prochaine")?.scrollIntoView({ block: "center" });
+  }));
 }
 
 // ============ Détail d'une opération ============

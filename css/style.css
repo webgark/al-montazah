@@ -364,3 +364,20 @@ dialog{color:var(--texte)}
 
 .btn-icone.petit.suppr{color:var(--depense)}
 .pilule-danger{color:var(--depense);border-color:#f0c9c9}
+
+/* ===== Crédits & terrain ===== */
+.fin-liste{list-style:none;margin:0;padding:0}
+.fin-liste li{display:flex;align-items:center;gap:.75rem;padding:.6rem 0;border-top:1px solid var(--ligne)}
+.fin-liste li:first-child{border-top:none}
+.credit{display:flex;flex-direction:column;gap:.85rem}
+.credit-prog p{margin-top:.35rem}
+.credit-chiffres{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+.credit-chiffres div{display:flex;flex-direction:column;gap:.15rem;padding:.7rem .8rem;border-radius:12px;background:var(--surface-2)}
+.credit-chiffres strong{font-size:1rem}
+.credit-prochaine{display:flex;justify-content:space-between;align-items:center;gap:.75rem;padding:.75rem .9rem;border-radius:12px;background:#f1ebff;color:#4c1d95;font-weight:600}
+.credit-prochaine.fini{background:var(--primaire-f);color:var(--primaire)}
+.credit .pilule{align-self:flex-start}
+.tableau-amort{font-size:.8rem;white-space:nowrap}
+.tableau-amort tr.payee td{color:var(--doux)}
+.tableau-amort tr.prochaine td{background:#fff4d6;font-weight:700}
+.badge-payee{display:inline-block;padding:.05rem .45rem;border-radius:999px;background:var(--primaire-f);color:var(--primaire);font-weight:700;font-size:.72rem}

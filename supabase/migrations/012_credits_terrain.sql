@@ -1,0 +1,9 @@
+-- Terrain (900 000 DH) + 2 crédits bancaires de 200 000 DH (120 échéances de 2 116,43 DH le 26 de chaque mois, 26/11/2020 → 26/10/2030).
+-- Tables : terrains, terrain_financements, credits, credit_echeances (lecture : membres ; écriture : admin).
+-- Échéances 1 à 73 : statut 'payee_avant' (aucune opération créée). À partir de 74 : 'a_venir'.
+-- Le tableau est recalculé à partir des données de la banque : intérêts HT = capital restant × 4,2 %/12,
+-- TVA = 10 % des intérêts, assurance = capital restant × 0,0275 %, capital = 2 116,43 − intérêts − TVA − assurance
+-- (dernière échéance : solde du capital). Voir la migration appliquée dans Supabase pour le détail SQL.
+-- Fonction public.mz_payer_echeances() (security definer) : crée la dépense « Crédit immobilier » dans le portefeuille
+-- du crédit (Crédit 1 → Hicham, Crédit 2 → Nassim) pour chaque échéance arrivée et la marque 'payee'.
+-- 013 : pg_cron « payer-echeances-credits » tous les jours à 06:15 UTC.
