@@ -183,7 +183,7 @@ main{max-width:1100px;margin:0 auto;padding:1rem 1rem calc(var(--nav-h) + 2.5rem
 .menu a,.menu button{display:flex;align-items:center;gap:.9rem;width:100%;min-height:60px;padding:.7rem 1rem;border:none;border-top:1px solid var(--ligne);background:none;text-decoration:none;color:var(--texte);font-weight:600;text-align:left;cursor:pointer}
 .menu > :first-child{border-top:none}
 .menu a:hover,.menu button:hover{background:var(--surface-2)}
-.menu .ic-boite{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none}
+.menu .ic-boite,.sauv-ligne .ic-boite{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none}
 .menu .chev{margin-left:auto;color:#a5b0aa;width:18px;height:18px}
 
 /* Tableau (admin, recherche) */
@@ -515,3 +515,12 @@ tr[data-wallet] select[name=proprietaire]{min-width:8rem}
 :root[data-theme="sombre"] img{color-scheme:normal}
 @media (prefers-color-scheme:dark){:root:not([data-theme="clair"]) .btn-principal,:root:not([data-theme="clair"]) .btn-principal:hover{background:var(--primaire-plein);border-color:var(--primaire-plein);color:#fff}}
 :root[data-theme="sombre"] .btn-principal,:root[data-theme="sombre"] .btn-principal:hover{background:var(--primaire-plein);border-color:var(--primaire-plein);color:#fff}
+
+/* ---------- Sauvegardes ---------- */
+.liste-sauv{display:flex;flex-direction:column;gap:.2rem}
+.sauv-ligne{display:flex;align-items:center;gap:.75rem;padding:.6rem 0;border-top:1px solid var(--ligne)}
+.sauv-ligne:first-child{border-top:0}
+.sauv-txt{flex:1;min-width:0;display:flex;flex-direction:column}
+.sauv-txt strong{font-weight:600}
+.sauv-txt strong::first-letter{text-transform:uppercase}
+.sauv-ligne .pilule{min-height:44px}

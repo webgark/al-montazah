@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142332"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142344"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
@@ -570,6 +570,7 @@ const ROUTES = {
   credits: { titre: "Crédits", ic: "c-banque", vue: () => vueCredits() },
   contributions: { titre: "Contributions", ic: "i-users", vue: () => vueContributions() },
   projets: { titre: "Projets", ic: "c-construction", vue: () => vueProjets(), admin: true },
+  sauvegardes: { titre: "Sauvegardes", ic: "i-download", vue: () => vueSauvegardes(), admin: true },
   admin: { titre: "Administration", ic: "i-users", vue: () => vueAdmin(), admin: true },
   compte: { titre: "Mon compte", ic: "i-user", vue: () => vueCompte() },
   plus: { titre: "Plus", ic: "i-more", vue: () => vuePlus() },
@@ -590,7 +591,7 @@ function routeur() {
   if (!etat.moi) return;
   let route = location.hash.replace(/^#\/?/, "").split("/")[0] || "accueil";
   if (!ROUTES[route] || (ROUTES[route].admin && !estAdmin())) route = "accueil";
-  const actif = ["operations", "categories", "credits", "contributions", "projets", "admin", "compte"].includes(route) ? "plus" : route;
+  const actif = ["operations", "categories", "credits", "contributions", "projets", "sauvegardes", "admin", "compte"].includes(route) ? "plus" : route;
   $$("[data-route]").forEach((a) => {
     const courant = a.closest("#nav-bas") ? a.dataset.route === actif : a.dataset.route === route;
     courant ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
@@ -847,6 +848,109 @@ function vuePortefeuilles() {
   }));
 }
 
+// ============ Vue : Sauvegardes (admin) ============
+const fDateLongue = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+async function vueSauvegardes() {
+  $("#vue").innerHTML = `
+    <section class="carte">
+      <h2>Télécharger maintenant</h2>
+      <p class="aide" style="margin:.3rem 0 .8rem">Un fichier Excel avec toutes les données de tous les projets : opérations, portefeuilles, catégories, crédits, membres.</p>
+      <button class="btn btn-principal btn-large" type="button" id="sv-maintenant" style="width:100%">${icone("i-download")}Télécharger la sauvegarde</button>
+    </section>
+    <section class="carte">
+      <h2>Sauvegardes automatiques</h2>
+      <p class="aide" style="margin:.3rem 0 .6rem">Une copie est faite automatiquement chaque dimanche vers 4 h du matin. Les 8 dernières sont gardées.</p>
+      <div id="sv-liste" class="liste-sauv">${squelette()}</div>
+    </section>`;
+  $("#sv-maintenant").addEventListener("click", (e) => telechargerSauvegarde(e.currentTarget, null));
+  const { data, error } = await sb.rpc("mz_liste_sauvegardes");
+  const liste = $("#sv-liste");
+  if (!liste) return;
+  if (error) { liste.innerHTML = `<p class="aide">Liste indisponible (hors ligne ?).</p>`; return; }
+  liste.innerHTML = (data ?? []).length ? data.map((x) => `
+    <div class="sauv-ligne">
+      <span class="ic-boite" style="background:#0e74901f;color:#0e7490">${icone("i-download")}</span>
+      <span class="sauv-txt"><strong>${esc(fDateLongue.format(new Date(x.cree_le)))}</strong><span class="aide">${x.nb_operations} opérations</span></span>
+      <button class="pilule" type="button" data-sauv="${x.id}" data-le="${esc(x.cree_le)}" aria-label="Télécharger la sauvegarde du ${esc(fDateLongue.format(new Date(x.cree_le)))}">Excel</button>
+    </div>`).join("") : `<p class="aide">Aucune sauvegarde pour le moment.</p>`;
+  $$("[data-sauv]").forEach((b) => b.addEventListener("click", () => telechargerSauvegarde(b, Number(b.dataset.sauv), b.dataset.le)));
+}
+
+async function telechargerSauvegarde(bouton, id, le = null) {
+  if (bouton.disabled) return;
+  const txt = bouton.innerHTML;
+  bouton.disabled = true; bouton.innerHTML = "Préparation…";
+  try {
+    const { data, error } = id ? await sb.rpc("mz_lire_sauvegarde", { p_id: id }) : await sb.rpc("mz_donnees");
+    if (error || !data) throw error || new Error("vide");
+    const XLSX = await import("./vendor/xlsx-0.18.5.mjs");
+    const d = new Date(le || Date.now());
+    const nom = `al-montazah-sauvegarde-${d.toISOString().slice(0, 10)}.xlsx`;
+    const octets = XLSX.write(classeurSauvegarde(XLSX, data), { bookType: "xlsx", type: "array", compression: true });
+    const blob = new Blob([octets], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const a = document.createElement("a");
+    if (estApplication()) {
+      // Dans l'application, le fichier passe par le stockage puis s'ouvre dans le navigateur du téléphone
+      const chemin = `exports/${nom}`;
+      const up = await sb.storage.from("sauvegardes").upload(chemin, blob, { upsert: true, contentType: blob.type });
+      if (up.error) throw up.error;
+      const sig = await sb.storage.from("sauvegardes").createSignedUrl(chemin, 900, { download: nom });
+      if (sig.error) throw sig.error;
+      a.href = sig.data.signedUrl;
+    } else {
+      a.href = URL.createObjectURL(blob); a.download = nom;
+    }
+    document.body.appendChild(a); a.click(); a.remove();
+    toast("Sauvegarde prête : le téléchargement commence"); vibrer();
+  } catch (e) {
+    console.error(e);
+    toast("Téléchargement impossible. Vérifiez la connexion.");
+  } finally {
+    bouton.disabled = false; bouton.innerHTML = txt;
+  }
+}
+
+function classeurSauvegarde(XLSX, data) {
+  const wb = XLSX.utils.book_new();
+  const pfs = new Map((data.wallets ?? []).map((w) => [w.id, w]));
+  const projets = new Map((data.projets ?? []).map((p) => [p.id, p.nom]));
+  const ops = [...(data.transactions ?? [])].sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at));
+  const lisible = ops.map((o) => ({
+    "Date": new Date(o.occurred_at),
+    "Projet": projets.get(pfs.get(o.wallet_id)?.projet_id ?? 1) ?? "",
+    "Type": TYPES[o.kind] ?? o.kind,
+    "Portefeuille": pfs.get(o.wallet_id)?.name ?? "",
+    "Vers": o.to_wallet_id ? pfs.get(o.to_wallet_id)?.name ?? "" : "",
+    "Catégorie principale": o.main_category ?? "",
+    "Sous-catégorie": o.category ?? "",
+    "Montant (DH)": Number(o.amount),
+    "Notes": o.notes ?? "",
+    "N°": o.id,
+  }));
+  const f1 = XLSX.utils.json_to_sheet(lisible, { cellDates: true, dateNF: "dd/mm/yyyy hh:mm" });
+  f1["!cols"] = [{ wch: 17 }, { wch: 14 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 22 }, { wch: 22 }, { wch: 13 }, { wch: 40 }, { wch: 7 }];
+  XLSX.utils.book_append_sheet(wb, f1, "Opérations");
+  // Soldes calculés
+  const soldes = new Map();
+  ops.forEach((o) => {
+    const m = Number(o.amount);
+    const plus = (id, v) => soldes.set(id, (soldes.get(id) ?? 0) + v);
+    if (o.kind === "entree") plus(o.wallet_id, m);
+    else if (o.kind === "transfert") { plus(o.wallet_id, -m); if (o.to_wallet_id) plus(o.to_wallet_id, m); }
+    else plus(o.wallet_id, -m);
+  });
+  const f2 = XLSX.utils.json_to_sheet([...pfs.values()].map((w) => ({ "Projet": projets.get(w.projet_id ?? 1) ?? "", "Portefeuille": w.name, "Solde (DH)": Math.round((soldes.get(w.id) ?? 0) * 100) / 100 })));
+  f2["!cols"] = [{ wch: 16 }, { wch: 16 }, { wch: 14 }];
+  XLSX.utils.book_append_sheet(wb, f2, "Soldes");
+  // Tables brutes (pour une restauration complète)
+  Object.entries(data).forEach(([table, lignes]) => {
+    const propres = (lignes ?? []).map((l) => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, v !== null && typeof v === "object" ? JSON.stringify(v) : v])));
+    const f = propres.length ? XLSX.utils.json_to_sheet(propres) : XLSX.utils.aoa_to_sheet([["(vide)"]]);
+    XLSX.utils.book_append_sheet(wb, f, `table_${table}`.slice(0, 31));
+  });
+  return wb;
+}
+
 // ============ Vue : Plus ============
 function vuePlus() {
   const item = (href, ic, coul, titre, sous) => `<a href="${href}"><span class="ic-boite" style="background:${coul}1f;color:${coul}">${icone(ic)}</span><span><strong style="display:block">${titre}</strong><span class="aide">${sous}</span></span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></a>`;
@@ -858,6 +962,7 @@ function vuePlus() {
       ${item("#/credits", "c-banque", "#7c3aed", "Crédits", "Échéances, capital restant, intérêts payés")}
       ${item("#/contributions", "c-entree", "#be123c", "Contributions", "Combien chacun a apporté de sa poche")}
       ${estAdmin() ? item("#/admin", "i-users", "#7c3aed", "Administration", "Membres, accès et portefeuilles") : ""}
+      ${estAdmin() ? item("#/sauvegardes", "i-download", "#0e7490", "Sauvegardes", "Copie chaque dimanche, téléchargement en Excel") : ""}
     </nav>
     ${window.Capacitor?.isNativePlatform?.() ? "" : `<nav class="carte menu" aria-label="Application">
       ${item(APK_URL, "i-download", "#0b7a55", "Télécharger l'application Android", "Fichier APK à installer sur le téléphone")}
