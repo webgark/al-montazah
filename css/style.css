@@ -407,3 +407,22 @@ dialog{color:var(--texte)}
 .credit-ligne-temps span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--primaire),var(--primaire-2))}
 .credit-chiffres .frais strong{color:#b45309}
 @media (max-width:360px){.credit-hero-chiffres{grid-template-columns:1fr 1fr}.credit-hero .val{font-size:1.5rem}}
+
+/* ---- Contributions ---- */
+.contrib-annees{display:flex;gap:.5rem;overflow-x:auto;padding:.1rem .1rem .8rem;scrollbar-width:none}
+.contrib-annees .pilule{flex:none}
+.contrib-pile{display:flex;gap:3px;height:12px;border-radius:99px;overflow:hidden;margin-top:1rem;background:rgba(255,255,255,.15)}
+.contrib-pile span{height:100%}
+.contrib-legende{display:flex;flex-wrap:wrap;gap:.35rem .9rem;margin-top:.6rem;font-size:.8rem}
+.contrib-legende span{display:inline-flex;align-items:center;gap:.35rem}
+.contrib-legende i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.contrib-tete{display:flex;align-items:center;gap:.75rem;margin-bottom:.7rem}
+.contrib-tete h2{margin:0}
+.contrib-avatar{flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:1.15rem}
+.contrib-montant{margin-left:auto;text-align:right;display:flex;flex-direction:column;align-items:flex-end}
+.contrib-montant strong{font-size:1.05rem}
+.contrib-montant span{font-weight:800;font-size:.85rem}
+.contrib-detail{list-style:none;margin:0;padding:0;display:grid;gap:.1rem}
+.contrib-detail li{display:flex;justify-content:space-between;gap:.75rem;padding:.45rem 0;border-top:1px solid var(--ligne);font-size:.92rem}
+.contrib-detail li span{color:var(--doux)}
+.contrib-reste strong{color:var(--doux)}

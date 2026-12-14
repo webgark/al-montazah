@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142051"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142230"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
@@ -430,6 +430,7 @@ const ROUTES = {
   operations: { titre: "Recherche", ic: "i-search", vue: () => vueOperations() },
   categories: { titre: "Catégories", ic: "i-tags", vue: () => vueCategories() },
   credits: { titre: "Crédits", ic: "c-banque", vue: () => vueCredits() },
+  contributions: { titre: "Contributions", ic: "i-users", vue: () => vueContributions() },
   admin: { titre: "Administration", ic: "i-users", vue: () => vueAdmin(), admin: true },
   compte: { titre: "Mon compte", ic: "i-user", vue: () => vueCompte() },
   plus: { titre: "Plus", ic: "i-more", vue: () => vuePlus() },
@@ -438,7 +439,7 @@ const ROUTES = {
 function construireNav() {
   const peutSaisir = estAdmin() || !!etat.moi.wallet_id;
   const lien = (r) => `<a href="#/${r}" data-route="${r}">${icone(ROUTES[r].ic)}<span>${ROUTES[r].titre}</span></a>`;
-  $("#nav").innerHTML = ["accueil", "stats", "portefeuilles", "operations", "categories", "credits", ...(estAdmin() ? ["admin"] : []), "compte"].map(lien).join("");
+  $("#nav").innerHTML = ["accueil", "stats", "portefeuilles", "operations", "categories", "credits", "contributions", ...(estAdmin() ? ["admin"] : []), "compte"].map(lien).join("");
   $("#nav-bas").innerHTML = `${lien("accueil")}${lien("stats")}
     ${peutSaisir ? `<button class="fab" type="button" data-nouvelle aria-label="Nouvelle opération">${icone("i-plus")}</button>` : "<span></span>"}
     ${lien("portefeuilles")}${lien("plus")}`;
@@ -450,7 +451,7 @@ function routeur() {
   if (!etat.moi) return;
   let route = location.hash.replace(/^#\/?/, "").split("/")[0] || "accueil";
   if (!ROUTES[route] || (ROUTES[route].admin && !estAdmin())) route = "accueil";
-  const actif = ["operations", "categories", "credits", "admin", "compte"].includes(route) ? "plus" : route;
+  const actif = ["operations", "categories", "credits", "contributions", "admin", "compte"].includes(route) ? "plus" : route;
   $$("[data-route]").forEach((a) => {
     const courant = a.closest("#nav-bas") ? a.dataset.route === actif : a.dataset.route === route;
     courant ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
@@ -700,6 +701,7 @@ function vuePlus() {
       ${item("#/operations", "i-search", "#1c5fb4", "Recherche et export", "Filtrer toutes les opérations, exporter en CSV")}
       ${item("#/categories", "i-tags", "#0b7a55", "Catégories", "Catégories et sous-catégories de dépenses")}
       ${item("#/credits", "c-banque", "#7c3aed", "Crédits", "Échéances, capital restant, intérêts payés")}
+      ${item("#/contributions", "c-entree", "#be123c", "Contributions", "Combien chacun a apporté de sa poche")}
       ${estAdmin() ? item("#/admin", "i-users", "#7c3aed", "Administration", "Membres, accès et portefeuilles") : ""}
     </nav>
     ${window.Capacitor?.isNativePlatform?.() ? "" : `<nav class="carte menu" aria-label="Application">
@@ -994,6 +996,61 @@ function resumeCredit(c) {
     totalPaye: somme(payees, "mensualite"),
     resteAPayer: somme(ech.filter((e) => e.statut === "a_venir"), "mensualite"),
   };
+}
+
+// ============ Vue : Contributions (argent sorti de la poche de chacun) ============
+const COUL_PERS = ["#0b7a55", "#1c5fb4", "#b45309", "#7c3aed", "#be123c", "#0e7490"];
+function typeContribution(o) {
+  if (o.kind !== "entree" || o.enAttente) return null;
+  const c = o.category || "";
+  if (/^Crédit bancaire/i.test(c)) return null; // argent de la banque, pas de leur poche
+  if (c === "Versement mensuel pour le crédit") return "mensualites";
+  if (o.main_category === "Financement terrain") return "terrain";
+  return "ajouts";
+}
+const LIB_CONTRIB = { terrain: "Achat du terrain", mensualites: "Mensualités du crédit", ajouts: "Ajouts de solde" };
+
+function vueContributions() {
+  etat.contribAnnee ??= "tout";
+  const annees = [...new Set(etat.operations.filter(typeContribution).map((o) => new Date(o.occurred_at).getFullYear()))].sort((a, b) => b - a);
+  const filtre = (o) => etat.contribAnnee === "tout" || new Date(o.occurred_at).getFullYear() === Number(etat.contribAnnee);
+  const parPf = new Map();
+  for (const o of etat.operations) {
+    const t = typeContribution(o);
+    if (!t || !filtre(o)) continue;
+    const p = parPf.get(o.wallet_id) || { id: o.wallet_id, total: 0, terrain: 0, mensualites: 0, ajouts: 0, nb: 0 };
+    p[t] += Number(o.amount); p.total += Number(o.amount); p.nb++;
+    parPf.set(o.wallet_id, p);
+  }
+  const liste = [...parPf.values()].sort((a, b) => b.total - a.total);
+  liste.forEach((p, i) => (p.coul = COUL_PERS[i % COUL_PERS.length]));
+  const total = liste.reduce((t, p) => t + p.total, 0);
+  const pct = (v) => (total ? Math.round((v / total) * 1000) / 10 : 0);
+  const solde = (id) => Number(etat.soldes.find((s) => s.id === id)?.balance || 0);
+  const choix = (v, lib) => `<button type="button" class="pilule ${String(etat.contribAnnee) === String(v) ? "actif" : ""}" data-annee="${v}" aria-pressed="${String(etat.contribAnnee) === String(v)}">${lib}</button>`;
+
+  $("#vue").innerHTML = `
+    <div class="contrib-annees" role="group" aria-label="Période">${choix("tout", "Tout")}${annees.map((a) => choix(a, a)).join("")}</div>
+    <section class="credit-hero">
+      <p class="lib">Argent apporté par la famille${etat.contribAnnee === "tout" ? "" : ` en ${etat.contribAnnee}`}</p>
+      <p class="val num">${mad(total)}</p>
+      <p class="sous">Le crédit de la banque n'est pas compté : seules les mensualités payées le sont.</p>
+      <div class="contrib-pile" aria-hidden="true">${liste.map((p, i) => `<span style="width:${pct(p.total)}%;background:${["#ffffff", "#9cc4f5", "#fcd34d", "#d8b4fe", "#fda4af", "#a5f3fc"][i % 6]}"></span>`).join("")}</div>
+      <div class="contrib-legende">${liste.map((p, i) => `<span><i style="background:${["#ffffff", "#9cc4f5", "#fcd34d", "#d8b4fe", "#fda4af", "#a5f3fc"][i % 6]}"></i>${esc(nomPf(p.id))} ${String(pct(p.total)).replace(".", ",")} %</span>`).join("")}</div>
+    </section>
+    ${liste.length ? liste.map((p) => `<section class="carte contrib">
+      <div class="contrib-tete">
+        <span class="contrib-avatar" style="background:${p.coul}">${esc(nomPf(p.id).slice(0, 1).toUpperCase())}</span>
+        <div class="cat-info"><h2>${esc(nomPf(p.id))}</h2><span class="aide">${p.nb} versement${p.nb > 1 ? "s" : ""}</span></div>
+        <div class="contrib-montant"><strong class="num">${mad(p.total)}</strong><span style="color:${p.coul}">${String(pct(p.total)).replace(".", ",")} %</span></div>
+      </div>
+      <div class="credit-ligne-temps" aria-hidden="true"><span style="width:${pct(p.total)}%;background:${p.coul}"></span></div>
+      <ul class="contrib-detail">${["terrain", "mensualites", "ajouts"].filter((k) => p[k] > 0).map((k) => `<li><span>${LIB_CONTRIB[k]}</span><strong class="num">${mad(p[k])}</strong></li>`).join("")}
+        ${etat.contribAnnee === "tout" && solde(p.id) > 0.005 ? `<li class="contrib-reste"><span>Encore dans son portefeuille (pas encore dépensé)</span><strong class="num">${mad(solde(p.id))}</strong></li>` : ""}
+      </ul>
+    </section>`).join("") : `<section class="carte"><p class="aide">Aucun apport sur cette période.</p></section>`}
+    <p class="aide" style="padding:0 .25rem">Calcul : toutes les entrées d'argent de chaque portefeuille (apport et espèces du terrain, mensualités du crédit, ajouts de solde). Les transferts entre portefeuilles ne comptent pas : l'argent reste à celui qui l'a apporté.</p>`;
+  $$("[data-annee]").forEach((b) => b.addEventListener("click", () => { etat.contribAnnee = b.dataset.annee; vueContributions(); }));
 }
 
 function vueCredits() {
