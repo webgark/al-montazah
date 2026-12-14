@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142258"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142304"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
@@ -108,7 +108,7 @@ function appliquerProjet() {
   const tids = new Set(etat.terrains.map((x) => x.id));
   etat.financements = b.fin.filter((f) => tids.has(f.terrain_id));
   const bp = document.getElementById("btn-projet");
-  if (bp) bp.innerHTML = `${esc(nomProjet())}<svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg>`;
+  if (bp) { bp.innerHTML = `${esc(nomProjet())}<svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg>`; bp.hidden = !estAdmin(); }
 }
 function changerProjet(id) {
   localStorage.setItem("mz_projet", String(id));
@@ -477,7 +477,7 @@ const ROUTES = {
   categories: { titre: "Catégories", ic: "i-tags", vue: () => vueCategories() },
   credits: { titre: "Crédits", ic: "c-banque", vue: () => vueCredits() },
   contributions: { titre: "Contributions", ic: "i-users", vue: () => vueContributions() },
-  projets: { titre: "Projets", ic: "c-construction", vue: () => vueProjets() },
+  projets: { titre: "Projets", ic: "c-construction", vue: () => vueProjets(), admin: true },
   admin: { titre: "Administration", ic: "i-users", vue: () => vueAdmin(), admin: true },
   compte: { titre: "Mon compte", ic: "i-user", vue: () => vueCompte() },
   plus: { titre: "Plus", ic: "i-more", vue: () => vuePlus() },
@@ -486,7 +486,7 @@ const ROUTES = {
 function construireNav() {
   const peutSaisir = estAdmin() || !!monPf();
   const lien = (r) => `<a href="#/${r}" data-route="${r}">${icone(ROUTES[r].ic)}<span>${ROUTES[r].titre}</span></a>`;
-  $("#nav").innerHTML = ["accueil", "stats", "portefeuilles", "operations", "categories", "credits", "contributions", "projets", ...(estAdmin() ? ["admin"] : []), "compte"].map(lien).join("");
+  $("#nav").innerHTML = ["accueil", "stats", "portefeuilles", "operations", "categories", "credits", "contributions", ...(estAdmin() ? ["projets", "admin"] : []), "compte"].map(lien).join("");
   $("#nav-bas").innerHTML = `${lien("accueil")}${lien("stats")}
     ${peutSaisir ? `<button class="fab" type="button" data-nouvelle aria-label="Nouvelle opération">${icone("i-plus")}</button>` : "<span></span>"}
     ${lien("portefeuilles")}${lien("plus")}`;
@@ -745,7 +745,7 @@ function vuePlus() {
   const item = (href, ic, coul, titre, sous) => `<a href="${href}"><span class="ic-boite" style="background:${coul}1f;color:${coul}">${icone(ic)}</span><span><strong style="display:block">${titre}</strong><span class="aide">${sous}</span></span><svg class="ic chev" aria-hidden="true"><use href="#i-chev"/></svg></a>`;
   $("#vue").innerHTML = `
     <nav class="carte menu" aria-label="Plus d'options">
-      ${item("#/projets", "c-construction", "#0e7490", "Projets", `Projet affiché : ${esc(nomProjet())}`)}
+      ${estAdmin() ? item("#/projets", "c-construction", "#0e7490", "Projets", `Projet affiché : ${esc(nomProjet())}`) : ""}
       ${item("#/operations", "i-search", "#1c5fb4", "Recherche et export", "Filtrer toutes les opérations, exporter en CSV")}
       ${item("#/categories", "i-tags", "#0b7a55", "Catégories", "Catégories et sous-catégories de dépenses")}
       ${item("#/credits", "c-banque", "#7c3aed", "Crédits", "Échéances, capital restant, intérêts payés")}
@@ -1104,6 +1104,46 @@ function vueContributions() {
 // ============ Vue : Projets ============
 document.addEventListener("click", (e) => { if (e.target.closest("#btn-projet")) location.hash = "#/projets"; });
 
+// Suppression d'un projet : l'administrateur confirme avec son mot de passe
+function ouvrirSuppressionProjet(id) {
+  if (!estAdmin() || id === 1) return;
+  const ids = new Set(etat.brut.pf.filter((w) => w.projet_id === id).map((w) => w.id));
+  const nbOps = etat.brut.ops.filter((o) => ids.has(o.wallet_id) && !o.enAttente).length;
+  let dlg = $("#dlg-suppr-projet");
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "dlg-suppr-projet"; dlg.className = "feuille"; dlg.setAttribute("aria-labelledby", "sp-titre"); document.body.append(dlg); }
+  dlg.innerHTML = `<form method="dialog" id="form-suppr-projet">
+    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="sp-titre">Supprimer « ${esc(nomProjet(id))} »</h2><span class="espace-ic"></span></div>
+    <div class="feuille-corps pile">
+      <p>Le projet, ses ${ids.size} portefeuille${ids.size > 1 ? "s" : ""}, ses catégories et ses ${nbOps} opération${nbOps > 1 ? "s" : ""} seront supprimés définitivement. Cette action est irréversible.</p>
+      <label class="champ">Votre mot de passe<input name="mdp" type="password" required autocomplete="current-password"></label>
+      <p class="msg" role="alert"></p>
+    </div>
+    <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Annuler</button>
+      <button class="btn btn-danger" type="submit">Supprimer le projet</button></div></form>`;
+  $$("[data-fermer]", dlg).forEach((b) => b.addEventListener("click", () => dlg.close()));
+  $("#form-suppr-projet", dlg).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target, msg = $(".msg", f), btn = e.submitter;
+    msg.textContent = "";
+    if (!navigator.onLine) { msg.textContent = "Connexion internet nécessaire"; return; }
+    if (btn) btn.disabled = true;
+    try {
+      const { data: s } = await sb.auth.getSession();
+      const email = s.session?.user?.email;
+      const v = await sb.auth.signInWithPassword({ email, password: f.mdp.value });
+      if (v.error) throw new Error("Mot de passe incorrect");
+      const { error } = await sb.rpc("mz_supprimer_projet", { p_id: id });
+      if (error) throw error;
+      if (projetCourant() === id) localStorage.setItem("mz_projet", "1");
+      dlg.close();
+      toast("Projet supprimé");
+      await rafraichir();
+    } catch (err) { msg.textContent = erreur(err); if (btn) btn.disabled = false; }
+  });
+  dlg.showModal();
+  setTimeout(() => $("[name=mdp]", dlg)?.focus(), 50);
+}
+
 function vueProjets() {
   const admin = estAdmin(), b = etat.brut, pid = projetCourant();
   const stats = (id) => {
@@ -1130,6 +1170,7 @@ function vueProjets() {
         <div class="projet-actions">
           ${actuel ? "" : `<button class="btn btn-principal" type="button" data-ouvrir-projet="${p.id}">Ouvrir ce projet</button>`}
           ${admin ? `<button class="pilule" type="button" data-renommer-projet="${p.id}">${icone("i-edit")}Renommer</button>` : ""}
+          ${admin && p.id !== 1 ? `<button class="pilule pilule-danger" type="button" data-suppr-projet="${p.id}">${icone("i-trash")}Supprimer</button>` : ""}
         </div>
       </section>`;
     }).join("")}
@@ -1138,8 +1179,7 @@ function vueProjets() {
       <form id="form-projet" class="pile">
         <label class="champ">Nom du projet<input name="nom" required maxlength="60" placeholder="Ex. : Maison de Fès" autocomplete="off"></label>
         <label class="champ">Portefeuilles (un nom par ligne)<textarea name="pfs" rows="3" placeholder="Hicham&#10;Nassim"></textarea></label>
-        <label style="display:flex;gap:.6rem;align-items:center"><input type="checkbox" name="copier" checked style="width:22px;min-height:22px">Reprendre les catégories de « ${esc(nomProjet())} »</label>
-        <p class="aide">Après la création, choisissez dans Administration à qui appartient chaque portefeuille : chacun pourra alors saisir ses propres opérations.</p>
+        <p class="aide">Le projet commence vide : ajoutez ses catégories dans « Catégories ». Il n'est visible que par l'administrateur.</p>
         <p class="msg" id="msg-projet" role="alert"></p>
         <button class="btn btn-principal" type="submit">Créer le projet</button>
       </form>
@@ -1154,6 +1194,7 @@ function vueProjets() {
     if (error) return toast(erreur(error));
     toast("Projet renommé"); await rafraichir();
   }));
+  $$("[data-suppr-projet]").forEach((bt) => bt.addEventListener("click", () => ouvrirSuppressionProjet(Number(bt.dataset.supprProjet))));
   $("#form-projet")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target, btn = $("button[type=submit]", f), msg = $("#msg-projet");
@@ -1164,14 +1205,10 @@ function vueProjets() {
       if (error) throw error.code === "23505" ? new Error("Un projet porte déjà ce nom") : error;
       const noms = [...new Set(f.pfs.value.split("\n").map((s) => s.trim()).filter(Boolean))];
       if (noms.length) { const r = await sb.from("wallets").insert(noms.map((name) => ({ name, projet_id: proj.id }))); if (r.error) throw r.error; }
-      if (f.copier.checked && etat.categories.length) {
-        const r = await sb.from("categories").insert(etat.categories.map((c) => ({ projet_id: proj.id, main: c.main, name: c.name })));
-        if (r.error) throw r.error;
-      }
       localStorage.setItem("mz_projet", String(proj.id));
       toast("Projet créé");
       await charger();
-      location.hash = estAdmin() ? "#/admin" : "#/accueil";
+      location.hash = "#/accueil";
       routeur();
     } catch (err) { msg.textContent = erreur(err); btn.disabled = false; }
   });
@@ -1675,11 +1712,10 @@ function vueAdmin() {
     <section class="carte">
       <h2 style="margin-bottom:.6rem">Portefeuilles · ${esc(nomProjet())}</h2>
       <div class="table-wrap"><table>
-        <thead><tr><th>Nom</th>${projetCourant() !== 1 ? "<th>Propriétaire</th>" : ""}<th class="montant">Solde</th><th>Actif</th><th></th></tr></thead>
+        <thead><tr><th>Nom</th><th class="montant">Solde</th><th>Actif</th><th></th></tr></thead>
         <tbody>${etat.portefeuilles.map((w) => `
           <tr data-wallet="${w.id}">
             <td><input name="name" value="${esc(w.name)}" aria-label="Nom du portefeuille"></td>
-            ${projetCourant() !== 1 ? `<td><select name="proprietaire" aria-label="Propriétaire"><option value="">— Personne —</option>${etat.membres.map((m) => `<option value="${m.user_id}" ${m.user_id === w.proprietaire ? "selected" : ""}>${esc(m.display_name || m.username || "—")}</option>`).join("")}</select></td>` : ""}
             <td class="montant num">${court(etat.soldes.find((s) => s.id === w.id)?.balance)}</td>
             <td><input type="checkbox" name="is_active" ${w.is_active ? "checked" : ""} aria-label="Actif" style="width:22px;min-height:22px"></td>
             <td><button class="btn btn-petit" data-act="pf" type="button">OK</button></td>
