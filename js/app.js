@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142304"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142309"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
@@ -79,6 +79,16 @@ const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === mo
 const projetCourant = () => {
   const id = Number(localStorage.getItem("mz_projet")) || 1;
   return (etat.projets || []).some((p) => p.id === id) ? id : 1;
+};
+const THEMES_PROJET = [
+  ["#0b7a55", "#0e9a6b", "#e3f4ec"], ["#1c5fb4", "#2b72cc", "#e4edf9"], ["#6d28d9", "#7c3aed", "#efe8fc"],
+  ["#b45309", "#c96410", "#fbeedd"], ["#be123c", "#d61f4b", "#fce6eb"], ["#0e7490", "#1288a8", "#e0f2f6"],
+];
+const themeProjet = (id = projetCourant()) => {
+  if (id === 1) return THEMES_PROJET[0];
+  const autres = (etat.projets || []).filter((p) => p.id !== 1).map((p) => p.id).sort((a, b) => a - b);
+  const i = Math.max(0, autres.indexOf(id));
+  return THEMES_PROJET[1 + (i % (THEMES_PROJET.length - 1))];
 };
 const nomProjet = (id = projetCourant()) => (etat.projets || []).find((p) => p.id === id)?.nom ?? "Al Montazah";
 // Portefeuille de l'utilisateur dans le projet affiché
@@ -108,7 +118,15 @@ function appliquerProjet() {
   const tids = new Set(etat.terrains.map((x) => x.id));
   etat.financements = b.fin.filter((f) => tids.has(f.terrain_id));
   const bp = document.getElementById("btn-projet");
-  if (bp) { bp.innerHTML = `${esc(nomProjet())}<svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg>`; bp.hidden = !estAdmin(); }
+  const [c1, c2, c3] = themeProjet();
+  const r = document.documentElement.style;
+  r.setProperty("--primaire", c1); r.setProperty("--primaire-2", c2); r.setProperty("--primaire-f", c3);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", c1);
+  if (bp) {
+    bp.innerHTML = `<span class="bp-av">${esc(nomProjet().slice(0, 1).toUpperCase())}</span><span class="bp-txt"><small>Projet</small><strong>${esc(nomProjet())}</strong></span><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg>`;
+    bp.setAttribute("aria-label", `Projet : ${nomProjet()}. Changer de projet`);
+    bp.hidden = !estAdmin();
+  }
 }
 function changerProjet(id) {
   localStorage.setItem("mz_projet", String(id));
@@ -1102,7 +1120,36 @@ function vueContributions() {
 }
 
 // ============ Vue : Projets ============
-document.addEventListener("click", (e) => { if (e.target.closest("#btn-projet")) location.hash = "#/projets"; });
+document.addEventListener("click", (e) => { if (e.target.closest("#btn-projet")) ouvrirChoixProjet(); });
+
+// Feuille « Changer de projet »
+function ouvrirChoixProjet() {
+  if (!estAdmin() || !etat.brut) return;
+  const b = etat.brut, pid = projetCourant();
+  let dlg = $("#dlg-projets");
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "dlg-projets"; dlg.className = "feuille"; dlg.setAttribute("aria-labelledby", "dp-titre"); document.body.append(dlg); }
+  const ligne = (p) => {
+    const ids = new Set(b.pf.filter((w) => (w.projet_id ?? 1) === p.id).map((w) => w.id));
+    const solde = b.soldes.filter((s) => ids.has(s.id)).reduce((s, x) => s + Number(x.balance), 0);
+    const [c1, , c3] = themeProjet(p.id), actuel = p.id === pid;
+    return `<li><button type="button" class="choix-projet ${actuel ? "actuel" : ""}" data-choix-projet="${p.id}" aria-current="${actuel}" style="--c:${c1};--cf:${c3}">
+      <span class="cp-av">${esc(p.nom.slice(0, 1).toUpperCase())}</span>
+      <span class="cp-txt"><strong>${esc(p.nom)}</strong><span class="aide">${ids.size} portefeuille${ids.size > 1 ? "s" : ""} · <span class="num">${mad(solde)}</span></span></span>
+      ${actuel ? `<span class="cp-ok" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>` : ""}
+    </button></li>`;
+  };
+  dlg.innerHTML = `<div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="dp-titre">Changer de projet</h2><span class="espace-ic"></span></div>
+    <div class="feuille-corps"><ul class="liste-projets">${etat.projets.map(ligne).join("")}</ul></div>
+    <div class="feuille-pied"><a class="btn" href="#/projets" data-fermer style="flex:1">${icone("c-construction")}Gérer les projets</a></div>`;
+  $$("[data-fermer]", dlg).forEach((x) => x.addEventListener("click", () => dlg.close()));
+  $$("[data-choix-projet]", dlg).forEach((x) => x.addEventListener("click", () => {
+    const id = Number(x.dataset.choixProjet);
+    dlg.close();
+    if (id !== projetCourant()) { changerProjet(id); toast(`Projet « ${nomProjet()} »`); }
+  }));
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+  dlg.showModal();
+}
 
 // Suppression d'un projet : l'administrateur confirme avec son mot de passe
 function ouvrirSuppressionProjet(id) {
