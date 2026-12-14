@@ -1,7 +1,9 @@
-# Application Android (APK)
+# Application Android (APK autonome)
 
-Application Capacitor qui ouvre le site https://webgark.github.io/al-montazah/ (même Supabase, mêmes comptes).
+L'APK contient toute l'application (index.html, css, js + la bibliothèque Supabase intégrée) et parle directement à Supabase : aucun site n'est nécessaire.
 
-- Construite automatiquement par GitHub Actions (`.github/workflows/apk.yml`) à chaque modification de ce dossier, ou à la main (Actions → « APK Android » → Run workflow).
-- Le fichier est publié dans Releases : https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk
-- Signature : si les secrets `ANDROID_KEYSTORE_B64` et `ANDROID_KEYSTORE_PASSWORD` existent, toutes les versions sont signées avec la même clé (mises à jour par-dessus l'ancienne version). Sinon une clé temporaire est utilisée.
+- Construit par GitHub Actions (`.github/workflows/apk.yml`) à chaque modification de l'application, publié dans Releases :
+  https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk
+- Mises à jour : l'application lit `version.json` sur GitHub ; si une version plus récente existe, le bouton « Télécharger » ouvre le nouvel APK.
+- Publier une nouvelle version : `python3 outils/nouvelle_version.py`, puis commit + push.
+- Signature : secrets `ANDROID_KEYSTORE_B64` et `ANDROID_KEYSTORE_PASSWORD` (même clé pour toutes les versions, pour installer par-dessus). Sans eux, une clé temporaire est utilisée.

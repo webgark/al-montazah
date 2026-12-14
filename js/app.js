@@ -71,7 +71,9 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612141925"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612141931"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION_URL = "https://raw.githubusercontent.com/webgark/al-montazah/main/version.json";
+const estApkAutonome = () => location.hostname === "localhost" && !!window.Capacitor?.isNativePlatform?.();
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
@@ -701,12 +703,10 @@ function vuePlus() {
     </nav>`;
   $("#plus-deco").addEventListener("click", deconnexion);
   $("#plus-maj").addEventListener("click", async () => {
-    try {
-      const r = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" });
-      const { version } = await r.json();
-      if (version === VERSION) return toast("L'application est à jour");
-      location.replace(`${location.pathname}?v=${encodeURIComponent(version)}${location.hash}`);
-    } catch { toast("Pas de connexion internet"); }
+    const version = await versionPubliee();
+    if (version === null) return toast("Pas de connexion internet");
+    if (version === VERSION) return toast("L'application est à jour");
+    installerMiseAJour(version);
   });
 }
 async function deconnexion() { await sb.auth.signOut(); etat.moi = null; location.hash = ""; }
@@ -1372,29 +1372,37 @@ $("#vue").addEventListener("keydown", (e) => {
 [dlg, dlgDetail].forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
 
 // ============ Mise à jour (site et application Android) ============
-async function verifierMiseAJour() {
+async function versionPubliee() {
   try {
-    const r = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" });
-    if (!r.ok) return;
-    const { version } = await r.json();
-    if (version && version !== VERSION) afficherMiseAJour(version);
-  } catch { /* hors ligne */ }
+    const url = estApkAutonome() ? `${VERSION_URL}?t=${Date.now()}` : `version.json?t=${Date.now()}`;
+    const r = await fetch(url, { cache: "no-store" });
+    if (!r.ok) return null;
+    return (await r.json()).version || null;
+  } catch { return null; }
+}
+// APK autonome : télécharger le nouvel APK ; ancienne version (site) : recharger
+function installerMiseAJour(version) {
+  if (estApkAutonome()) {
+    toast("Téléchargement du nouvel APK… ouvrez-le pour l'installer");
+    location.href = APK_URL; // Capacitor ouvre les liens externes dans le navigateur du téléphone
+  } else location.replace(`${location.pathname}?v=${encodeURIComponent(version)}${location.hash}`);
+}
+async function verifierMiseAJour() {
+  const version = await versionPubliee();
+  if (version && version > VERSION) afficherMiseAJour(version);
 }
 function afficherMiseAJour(version) {
   if ($("#bandeau-maj")) return;
   const b = document.createElement("div");
   b.id = "bandeau-maj"; b.setAttribute("role", "status");
-  b.innerHTML = `<span>Une nouvelle version est disponible</span><button class="btn btn-petit" type="button">Mettre à jour</button>`;
-  $("button", b).addEventListener("click", () => {
-    $("button", b).disabled = true;
-    location.replace(`${location.pathname}?v=${encodeURIComponent(version)}${location.hash}`);
-  });
+  b.innerHTML = `<span>Une nouvelle version est disponible</span><button class="btn btn-petit" type="button">${estApkAutonome() ? "Télécharger" : "Mettre à jour"}</button>`;
+  $("button", b).addEventListener("click", () => installerMiseAJour(version));
   document.body.append(b);
 }
 verifierMiseAJour();
 setInterval(verifierMiseAJour, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") verifierMiseAJour(); });
 
-if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch((e) => console.warn(e));
+if ("serviceWorker" in navigator && window.isSecureContext && !estApkAutonome()) navigator.serviceWorker.register("sw.js").catch((e) => console.warn(e));
 
 demarrer();

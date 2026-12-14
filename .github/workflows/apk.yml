@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["android-app/**", ".github/workflows/apk.yml"]
+    paths: ["android-app/**", ".github/workflows/apk.yml", "index.html", "css/**", "js/**", "version.json"]
 
 permissions:
   contents: write
@@ -24,9 +24,17 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Projet Capacitor
+      - name: Copier l'application dans l'APK
         run: |
           npm install
+          rm -rf www && mkdir -p www
+          cp -r ../index.html ../css ../js www/
+          npx esbuild supabase-entree.js --bundle --format=esm --minify --outfile=www/js/supabase.js
+          sed -i 's#https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm#./supabase.js#' www/js/app.js
+          grep -q '"./supabase.js"' www/js/app.js
+          # polices : celles du téléphone si pas d'internet
+      - name: Projet Capacitor
+        run: |
           npx cap add android
           npx cap sync android
       - name: Icône et nom
@@ -65,7 +73,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete apk --yes --cleanup-tag || true
-          gh release create apk al-montazah.apk --title "Application Android" --notes "Dernière version de l'application Al Montazah (build ${{ github.run_number }})." --latest
+          V=$(python3 -c "import json;print(json.load(open('android-app/../version.json'))['version'])")
+          gh release create apk al-montazah.apk --title "Application Android $V" --notes "Application Al Montazah autonome (sans site), version $V." --latest
       - uses: actions/upload-artifact@v4
         with:
           name: al-montazah-apk
