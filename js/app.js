@@ -32,6 +32,18 @@ const STYLE_CAT = {
   "Factures & administratif": ["c-factures", "#be185d"],
   "Gardien de nuit": ["c-gardien", "#3730a3"],
   "Divers": ["c-divers", "#6b7280"],
+  "Terrain": ["c-terrain", "#4d7c0f"],
+  "Crédit immobilier": ["c-banque", "#7c3aed"],
+  // Vie quotidienne
+  "Alimentation": ["c-panier", "#15803d"],
+  "Transport": ["c-voiture", "#c2410c"],
+  "Logement": ["c-maison", "#b45309"],
+  "Téléphone & internet": ["c-telephone", "#1c5fb4"],
+  "Vêtements": ["c-vetement", "#a21caf"],
+  "Santé": ["c-sante", "#dc2626"],
+  "Famille & enfants": ["c-famille", "#db2777"],
+  "Loisirs": ["c-loisirs", "#d97706"],
+  "Religion & dons": ["c-dons", "#0e7490"],
 };
 const PALETTE_SUPP = ["#9333ea", "#15803d", "#c2410c", "#0e7490", "#a21caf", "#4d7c0f"];
 const GRADIENTS = [
@@ -71,7 +83,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142350"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142352"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
