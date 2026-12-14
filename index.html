@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+Arabic:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=202612142321">
+  <link rel="stylesheet" href="css/style.css?v=202612142328">
 </head>
 <body>
   <!-- ============ Connexion ============ -->
@@ -94,12 +94,19 @@
         </div>
 
         <div data-pour="depense" class="pile">
+          <div id="recents-cats" hidden>
+            <p class="champ-titre">Récentes</p>
+            <div class="puces"></div>
+          </div>
           <div>
             <p class="champ-titre">Catégorie</p>
             <div class="grille-cats" id="grille-cats" role="radiogroup" aria-label="Catégorie principale"></div>
             <input name="main_category" type="hidden">
           </div>
-          <label class="champ">Sous-catégorie<input name="category" list="liste-sous" autocomplete="off" placeholder="Ex. Ciment, Sable…"></label>
+          <div>
+            <label class="champ">Sous-catégorie<input name="category" list="liste-sous" autocomplete="off" placeholder="Choisir ci-dessous ou écrire"></label>
+            <div class="puces" id="puces-sous" hidden></div>
+          </div>
           <datalist id="liste-sous"></datalist>
           <label class="champ" id="champ-nouvelle-cat" hidden>Nom de la nouvelle catégorie<input name="nouvelle_cat" autocomplete="off"></label>
         </div>
@@ -120,8 +127,8 @@
       <div class="feuille-pied">
         <button class="btn btn-danger" type="button" id="btn-supprimer-op" hidden>Supprimer</button>
         <span class="espace"></span>
-        <button class="btn" type="button" data-fermer>Annuler</button>
-        <button class="btn btn-principal" type="submit">Enregistrer</button>
+        <button class="btn" type="submit" id="btn-enreg-nouvelle" aria-label="Enregistrer et saisir une autre opération">+ Autre</button>
+        <button class="btn btn-principal" type="submit" id="btn-enreg">Enregistrer</button>
       </div>
     </form>
   </dialog>
@@ -176,6 +183,6 @@
     </defs>
   </svg>
 
-  <script type="module" src="js/app.js?v=202612142321"></script>
+  <script type="module" src="js/app.js?v=202612142328"></script>
 </body>
 </html>

@@ -458,3 +458,14 @@ tr[data-wallet] input[name=name]{min-width:7.5rem}
 tr[data-wallet] select[name=proprietaire]{min-width:8rem}
 .pf-ajout{display:flex;align-items:flex-end;gap:.6rem;margin-top:1rem}
 .pf-ajout .btn{display:inline-flex;align-items:center;gap:.35rem;white-space:nowrap}
+
+/* ---- Saisie rapide ---- */
+.puces{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.5rem}
+.puce{display:inline-flex;align-items:center;gap:.4rem;min-height:40px;padding:.35rem .85rem;border:1.5px solid var(--ligne);border-radius:99px;background:var(--surface);color:var(--texte);font:inherit;font-size:.86rem;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,transform .1s}
+.puce i{width:9px;height:9px;border-radius:50%;background:var(--c,var(--primaire))}
+.puce:active{transform:scale(.96)}
+.puce[aria-pressed="true"]{border-color:var(--primaire);background:var(--primaire-f);color:var(--primaire)}
+.puce:focus-visible{outline:2px solid var(--primaire);outline-offset:2px}
+#toast.avec-action{pointer-events:auto;display:flex;align-items:center;gap:1rem;padding-right:.5rem}
+#toast button{border:0;background:rgba(255,255,255,.14);color:#fff;font:inherit;font-weight:800;padding:.45rem .8rem;border-radius:9px;min-height:36px;cursor:pointer}
+@media (prefers-reduced-motion:reduce){.puce{transition:none}}

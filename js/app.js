@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142321"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142328"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
@@ -147,11 +147,21 @@ function localISO(d = new Date()) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 function initiales(t) { return String(t || "?").trim().split(/\s+/).map((m) => m[0]).slice(0, 2).join("").toUpperCase(); }
-function toast(msg) {
+function toast(msg, action = null, duree = 3000) {
   const t = $("#toast");
-  t.textContent = msg; t.classList.add("visible");
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("visible"), 3000);
+  t.textContent = msg;
+  t.classList.toggle("avec-action", !!action);
+  if (action) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = action.libelle;
+    b.addEventListener("click", () => { t.classList.remove("visible"); clearTimeout(toast._t); action.faire(); });
+    t.append(b);
+  }
+  t.classList.add("visible");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("visible"), duree);
 }
+// Petite vibration de confirmation (si le téléphone le permet)
+const vibrer = (ms = 12) => { try { navigator.vibrate?.(ms); } catch { /* ignoré */ } };
 function erreur(e) {
   console.error(e);
   const m = e?.message || String(e);
@@ -1565,6 +1575,41 @@ function rendreGrilleCats(selection) {
     + `<button type="button" class="cat-choix" role="radio" aria-checked="false" data-main="__nouvelle">${pastille(["i-plus", "#94a3b8"], true)}<span>Nouvelle</span></button>`;
   $$("#grille-cats [data-main]").forEach((b) => b.addEventListener("click", () => choisirCat(b.dataset.main)));
 }
+// Dernières combinaisons catégorie / sous-catégorie utilisées (les miennes d'abord)
+function categoriesRecentes(n = 6) {
+  const vus = new Set(), res = [];
+  const ops = etat.operations.filter((o) => o.kind === "depense" && o.main_category && !o.credit_id);
+  const miennes = ops.filter((o) => o.created_by === etat.moi?.user_id || o.wallet_id === monPf());
+  for (const o of [...miennes, ...ops]) {
+    const cle = `${o.main_category}\u0000${o.category}`;
+    if (vus.has(cle)) continue;
+    vus.add(cle); res.push({ main: o.main_category, sous: o.category && o.category !== o.main_category ? o.category : "" });
+    if (res.length >= n) break;
+  }
+  return res;
+}
+function rendreRecents() {
+  const zone = $("#recents-cats");
+  const r = opEnCours ? [] : categoriesRecentes();
+  zone.hidden = !r.length;
+  $(".puces", zone).innerHTML = r.map((x, i) => `<button type="button" class="puce" data-recent="${i}" style="--c:${styleMain(x.main)[1]}"><i aria-hidden="true"></i>${esc(x.sous || x.main)}</button>`).join("");
+  $$("[data-recent]", zone).forEach((b) => b.addEventListener("click", () => {
+    const x = r[Number(b.dataset.recent)];
+    choisirCat(x.main); formOp.category.value = x.sous; rendrePucesSous(); vibrer();
+    $$("[data-recent]", zone).forEach((y) => y.setAttribute("aria-pressed", String(y === b)));
+  }));
+}
+function rendrePucesSous() {
+  const main = formOp.main_category.value;
+  const sous = [...new Set(etat.categories.filter((c) => c.main === main && c.name !== main).map((c) => c.name))].sort((a, b) => a.localeCompare(b, "fr"));
+  const z = $("#puces-sous");
+  z.hidden = !sous.length;
+  z.innerHTML = sous.map((s) => `<button type="button" class="puce" aria-pressed="${s === formOp.category.value}" data-sous="${esc(s)}">${esc(s)}</button>`).join("");
+  $$("[data-sous]", z).forEach((b) => b.addEventListener("click", () => {
+    formOp.category.value = formOp.category.value === b.dataset.sous ? "" : b.dataset.sous;
+    rendrePucesSous(); vibrer(8);
+  }));
+}
 function choisirCat(main) {
   $$("#grille-cats [data-main]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.main === main)));
   const nouvelle = main === "__nouvelle";
@@ -1572,6 +1617,7 @@ function choisirCat(main) {
   formOp.main_category.value = nouvelle ? "" : main;
   if (nouvelle) formOp.nouvelle_cat.focus();
   majSousCategories();
+  rendrePucesSous();
 }
 function majSousCategories() {
   const main = formOp.main_category.value || formOp.nouvelle_cat.value.trim();
@@ -1663,18 +1709,21 @@ function ouvrirEdition(op = null) {
   const main = op?.kind === "depense" ? op.main_category : "";
   formOp.main_category.value = main || "";
   rendreGrilleCats(main);
-  majTypeOp(); majSousCategories(); rendrePhotosEdition();
+  majTypeOp(); majSousCategories(); rendrePhotosEdition(); rendreRecents(); rendrePucesSous();
+  $("#btn-enreg-nouvelle").hidden = !!op;
   dlg.showModal();
   if (!op) formOp.amount.focus();
 }
 
 $$("input[name=kind]", formOp).forEach((r) => r.addEventListener("change", majTypeOp));
+formOp.category.addEventListener("input", () => $$("#puces-sous [data-sous]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sous === formOp.category.value))));
 formOp.nouvelle_cat.addEventListener("input", majSousCategories);
 $$("[data-fermer]", formOp).forEach((b) => b.addEventListener("click", () => dlg.close()));
 
 formOp.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const msg = $(".msg", formOp), btn = $("button[type=submit]", formOp);
+  const msg = $(".msg", formOp), btn = e.submitter?.id === "btn-enreg-nouvelle" ? e.submitter : $("#btn-enreg");
+  const libBtn = btn.textContent, encore = btn.id === "btn-enreg-nouvelle" && !opEnCours;
   msg.textContent = "";
   const kind = formOp.kind.value;
   const main = kind === "depense" ? (formOp.main_category.value || formOp.nouvelle_cat.value.trim()) : null;
@@ -1703,8 +1752,8 @@ formOp.addEventListener("submit", async (e) => {
     toast("Pas de connexion : opération gardée sur le téléphone, elle sera envoyée automatiquement");
     await rafraichir();
   };
-  if (opEnCours && !navigator.onLine) { msg.textContent = "Connexion internet nécessaire pour modifier une opération."; btn.disabled = false; btn.textContent = "Enregistrer"; return; }
-  if (!opEnCours && (!navigator.onLine || etat.horsLigne)) { try { await enFile(); } catch (err) { msg.textContent = erreur(err); } btn.disabled = false; btn.textContent = "Enregistrer"; return; }
+  if (opEnCours && !navigator.onLine) { msg.textContent = "Connexion internet nécessaire pour modifier une opération."; btn.disabled = false; btn.textContent = libBtn; return; }
+  if (!opEnCours && (!navigator.onLine || etat.horsLigne)) { try { await enFile(); } catch (err) { msg.textContent = erreur(err); } btn.disabled = false; btn.textContent = libBtn; return; }
   try {
     let id = opEnCours?.id;
     if (opEnCours) {
@@ -1713,7 +1762,7 @@ formOp.addEventListener("submit", async (e) => {
     } else {
       const cle = crypto.randomUUID();
       const { data, error } = await sb.from("transactions").insert({ ...ligne, cle_client: cle }).select("id").single();
-      if (error && estErreurReseau(error)) { await enFile(); btn.disabled = false; btn.textContent = "Enregistrer"; return; }
+      if (error && estErreurReseau(error)) { await enFile(); btn.disabled = false; btn.textContent = libBtn; return; }
       if (error) throw error;
       id = data.id;
     }
@@ -1721,21 +1770,43 @@ formOp.addEventListener("submit", async (e) => {
       await sb.from("categories").insert({ projet_id: projetCourant(), main, name: ligne.category });
     }
     const echecs = (photosNouvelles.length || photosASupprimer.length) ? await envoyerPhotos(id) : 0;
+    vibrer(20);
+    const garder = { kind, wallet_id: formOp.wallet_id.value, date: formOp.occurred_at.value };
     dlg.close();
-    toast(echecs ? `Opération enregistrée, mais ${echecs} photo(s) n'ont pas pu être envoyées` : opEnCours ? "Opération modifiée" : "Opération enregistrée");
+    toast(echecs ? `Opération enregistrée, mais ${echecs} photo(s) n'ont pas pu être envoyées` : opEnCours ? "Opération modifiée" : encore ? "Enregistrée. Saisissez la suivante" : "Opération enregistrée");
     await rafraichir();
+    if (encore) {
+      btn.disabled = false; btn.textContent = libBtn;
+      ouvrirEdition();
+      formOp.kind.value = garder.kind; majTypeOp();
+      formOp.wallet_id.value = garder.wallet_id; formOp.occurred_at.value = garder.date;
+      return;
+    }
   } catch (err) { msg.textContent = erreur(err); }
-  btn.disabled = false; btn.textContent = "Enregistrer";
+  btn.disabled = false; btn.textContent = libBtn;
 });
 
-$("#btn-supprimer-op").addEventListener("click", async () => {
-  if (!opEnCours || !confirm("Supprimer définitivement cette opération et ses photos ?")) return;
+$("#btn-supprimer-op").addEventListener("click", () => {
+  if (!opEnCours) return;
   if (!navigator.onLine) { $(".msg", formOp).textContent = "Connexion internet nécessaire pour supprimer."; return; }
-  const photos = etat.photos.get(opEnCours.id) || [];
-  if (photos.length) await sb.storage.from(BUCKET).remove(photos.map((p) => p.path));
-  const { error } = await sb.from("transactions").delete().eq("id", opEnCours.id);
-  if (error) { $(".msg", formOp).textContent = erreur(error); return; }
-  dlg.close(); toast("Opération supprimée"); await rafraichir();
+  const op = opEnCours;
+  dlg.close();
+  // On la cache tout de suite ; la suppression réelle a lieu après 6 s, sauf si l'utilisateur annule
+  const masquer = (liste) => liste.filter((o) => o.id !== op.id);
+  etat.brut.ops = masquer(etat.brut.ops); etat.operations = masquer(etat.operations);
+  const ajuste = (s) => (concerne(op, s.id) ? { ...s, balance: Number(s.balance) - signe(op, s.id) } : s);
+  etat.brut.soldes = etat.brut.soldes.map(ajuste); etat.soldes = etat.soldes.map(ajuste);
+  routeur(); vibrer(20);
+  let annule = false;
+  const minuteur = setTimeout(async () => {
+    if (annule) return;
+    const photos = etat.photos.get(op.id) || [];
+    if (photos.length) await sb.storage.from(BUCKET).remove(photos.map((p) => p.path));
+    const { error } = await sb.from("transactions").delete().eq("id", op.id);
+    if (error) toast(erreur(error));
+    await rafraichir();
+  }, 6000);
+  toast("Opération supprimée", { libelle: "Annuler", faire: async () => { annule = true; clearTimeout(minuteur); toast("Suppression annulée"); await rafraichir(); } }, 6000);
 });
 
 // ============ Vue : Administration ============
