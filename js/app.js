@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142043"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142045"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
@@ -429,7 +429,7 @@ const ROUTES = {
   portefeuilles: { titre: "Portefeuilles", ic: "i-wallet", vue: () => vuePortefeuilles() },
   operations: { titre: "Recherche", ic: "i-search", vue: () => vueOperations() },
   categories: { titre: "Catégories", ic: "i-tags", vue: () => vueCategories() },
-  credits: { titre: "Crédits & terrain", ic: "c-banque", vue: () => vueCredits() },
+  credits: { titre: "Crédits", ic: "c-banque", vue: () => vueCredits() },
   admin: { titre: "Administration", ic: "i-users", vue: () => vueAdmin(), admin: true },
   compte: { titre: "Mon compte", ic: "i-user", vue: () => vueCompte() },
   plus: { titre: "Plus", ic: "i-more", vue: () => vuePlus() },
@@ -699,7 +699,7 @@ function vuePlus() {
     <nav class="carte menu" aria-label="Plus d'options">
       ${item("#/operations", "i-search", "#1c5fb4", "Recherche et export", "Filtrer toutes les opérations, exporter en CSV")}
       ${item("#/categories", "i-tags", "#0b7a55", "Catégories", "Catégories et sous-catégories de dépenses")}
-      ${item("#/credits", "c-banque", "#7c3aed", "Crédits & terrain", "Échéances des crédits, capital restant, financement du terrain")}
+      ${item("#/credits", "c-banque", "#7c3aed", "Crédits", "Échéances, capital restant, intérêts payés")}
       ${estAdmin() ? item("#/admin", "i-users", "#7c3aed", "Administration", "Membres, accès et portefeuilles") : ""}
     </nav>
     ${window.Capacitor?.isNativePlatform?.() ? "" : `<nav class="carte menu" aria-label="Application">
