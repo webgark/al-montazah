@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142309"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142311"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
@@ -1224,8 +1224,8 @@ function vueProjets() {
     ${admin ? `<section class="carte">
       <h2 style="margin-bottom:.6rem">Nouveau projet</h2>
       <form id="form-projet" class="pile">
-        <label class="champ">Nom du projet<input name="nom" required maxlength="60" placeholder="Ex. : Maison de Fès" autocomplete="off"></label>
-        <label class="champ">Portefeuilles (un nom par ligne)<textarea name="pfs" rows="3" placeholder="Hicham&#10;Nassim"></textarea></label>
+        <label class="champ">Nom du projet<input name="nom" required maxlength="60" placeholder="Ex. : Nouveau chantier" autocomplete="off"></label>
+        <label class="champ">Portefeuilles (un nom par ligne)<textarea name="pfs" rows="3" placeholder="Ex. : Caisse&#10;Banque"></textarea></label>
         <p class="aide">Le projet commence vide : ajoutez ses catégories dans « Catégories ». Il n'est visible que par l'administrateur.</p>
         <p class="msg" id="msg-projet" role="alert"></p>
         <button class="btn btn-principal" type="submit">Créer le projet</button>
