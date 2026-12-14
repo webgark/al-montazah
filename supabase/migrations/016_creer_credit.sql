@@ -1,0 +1,7 @@
+-- Ajout de crédits par l'admin depuis l'application.
+-- credits.tva_pct / credits.assurance_pct ; transactions.credit_id (lien vers le crédit).
+-- public.mz_creer_credit(nom, montant, taux, nb, premiere, wallet, mensualite?, tva_pct, assurance_pct, date_deblocage?, ajouter_entree)
+--   calcule le tableau (intérêts = CRD × taux/12, TVA, assurance = CRD × %, capital = mensualité − le reste),
+--   ajoute l'entrée du crédit dans le portefeuille, puis appelle mz_payer_echeances() pour les échéances déjà passées.
+-- public.mz_supprimer_credit(id) : supprime le crédit, son tableau et ses opérations (admin).
+-- Détail SQL : voir la migration appliquée dans Supabase (016_creer_credit).

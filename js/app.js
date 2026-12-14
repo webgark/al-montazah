@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142019"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142043"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
@@ -1031,7 +1031,10 @@ function vueCredits() {
         ${r.prochaine ? `<div class="credit-prochaine"><span>Prochaine échéance <strong>${dateEch(r.prochaine.date_echeance)}</strong> (n° ${r.prochaine.n})</span><strong class="num">${mad(r.prochaine.mensualite)}</strong></div>
           <p class="aide">Enregistrée automatiquement ce jour-là comme dépense du portefeuille ${esc(nomPf(c.wallet_id))}. Fin du crédit : ${dateEch(r.fin.date_echeance)}.</p>`
           : `<div class="credit-prochaine fini">Crédit entièrement remboursé</div>`}
+        <div class="cat-actions" style="padding:0;border:none">
         <button class="pilule" type="button" data-tableau="${c.id}" aria-expanded="${ouvert}">${icone("i-list")}${ouvert ? "Masquer" : "Voir"} le tableau d'amortissement</button>
+        ${estAdmin() ? `<button class="pilule pilule-danger" type="button" data-suppr-credit="${c.id}">${icone("i-trash")}Supprimer</button>` : ""}
+        </div>
         ${ouvert ? `<div class="table-wrap"><table class="tableau-amort">
           <thead><tr><th>N°</th><th>Échéance</th><th class="montant">Mensualité</th><th class="montant">Capital</th><th class="montant">Intérêts HT</th><th class="montant">TVA</th><th class="montant">Assurance</th><th class="montant">Capital restant</th><th>État</th></tr></thead>
           <tbody>${r.ech.map((e) => `<tr class="${e === r.prochaine ? "prochaine" : e.statut === "a_venir" ? "" : "payee"}">
@@ -1042,13 +1045,85 @@ function vueCredits() {
         </table></div>` : ""}
       </section>`;
     }).join("")}
-    ${!terrain && !etat.credits.length ? `<p class="carte aide">Aucun crédit enregistré.</p>` : ""}`;
+    ${!terrain && !etat.credits.length ? `<p class="carte aide">Aucun crédit enregistré.</p>` : ""}
+    ${estAdmin() ? `<button class="btn btn-principal" type="button" id="credit-ajout" style="align-self:center">${icone("i-plus")}Ajouter un crédit</button>` : ""}`;
+  $("#credit-ajout")?.addEventListener("click", ouvrirAjoutCredit);
+  $$("[data-suppr-credit]").forEach((b) => b.addEventListener("click", async () => {
+    const c = etat.credits.find((x) => x.id === Number(b.dataset.supprCredit));
+    if (!c || !confirm(`Supprimer « ${c.nom} », son tableau et toutes ses opérations (entrée du crédit, mensualités) ? Cette action est définitive.`)) return;
+    const { error } = await sb.rpc("mz_supprimer_credit", { p_id: c.id });
+    if (error) return toast(erreur(error));
+    toast("Crédit supprimé"); await rafraichir();
+  }));
   $$("[data-tableau]").forEach((b) => b.addEventListener("click", () => {
     const id = Number(b.dataset.tableau);
     etat.creditOuvert = etat.creditOuvert === id ? null : id;
     vueCredits();
     if (etat.creditOuvert) $(".tableau-amort tr.prochaine")?.scrollIntoView({ block: "center" });
   }));
+}
+
+// Mensualité TTC calculée comme la banque : taux HT + TVA sur intérêts + assurance sur capital restant
+function mensualiteCalculee(montant, taux, nb, tva, assur) {
+  const r = (taux / 1200) * (1 + tva / 100) + assur / 100;
+  if (!(montant > 0) || !(nb > 0)) return 0;
+  return r === 0 ? montant / nb : (montant * r) / (1 - Math.pow(1 + r, -nb));
+}
+function ouvrirAjoutCredit() {
+  let d = $("#dlg-credit");
+  if (!d) { d = document.createElement("dialog"); d.id = "dlg-credit"; d.className = "feuille"; d.setAttribute("aria-labelledby", "credit-titre"); document.body.append(d); }
+  const auj = new Date();
+  const prochain26 = isoJour(new Date(auj.getFullYear(), auj.getMonth() + (auj.getDate() > 26 ? 1 : 0), 26));
+  d.innerHTML = `<form id="form-credit">
+    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="credit-titre">Ajouter un crédit</h2><span class="espace-ic"></span></div>
+    <div class="feuille-corps pile">
+      <label class="champ">Nom du crédit<input name="nom" required placeholder="ex. Crédit 3 (Hicham)"></label>
+      <div class="grille2">
+        <label class="champ">Montant emprunté (DH)<input name="montant" type="number" inputmode="decimal" step="0.01" min="1" required></label>
+        <label class="champ">Durée (mois)<input name="nb" type="number" inputmode="numeric" min="1" max="600" required value="120"></label>
+        <label class="champ">Taux nominal HT (%/an)<input name="taux" type="number" inputmode="decimal" step="0.001" min="0" required value="4.2"></label>
+        <label class="champ">1re échéance<input name="premiere" type="date" required value="${prochain26}"></label>
+        <label class="champ">TVA sur intérêts (%)<input name="tva" type="number" inputmode="decimal" step="0.01" min="0" value="10"></label>
+        <label class="champ">Assurance (% du capital restant / mois)<input name="assur" type="number" inputmode="decimal" step="0.0001" min="0" value="0.0275"></label>
+      </div>
+      <label class="champ">Mensualité TTC (DH) — laisser vide pour la calculer<input name="mensualite" type="number" inputmode="decimal" step="0.01" min="0" placeholder="calculée automatiquement"></label>
+      <p class="aide" id="credit-apercu"></p>
+      <label class="champ">Payé depuis le portefeuille<select name="wallet" required>${etat.portefeuilles.filter((w) => w.is_active).map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label>
+      <label style="display:flex;gap:.6rem;align-items:center;font-weight:600"><input type="checkbox" name="entree" checked style="width:22px;min-height:22px">Ajouter l'argent du crédit comme entrée dans ce portefeuille</label>
+      <label class="champ" id="champ-deblocage">Date où la banque a versé l'argent<input name="deblocage" type="date"></label>
+      <p class="aide">Chaque mois : entrée « Versement mensuel pour le crédit », puis paiement de la banque (capital + intérêts, TVA et assurance). Les échéances déjà passées sont enregistrées tout de suite.</p>
+      <p class="msg" role="alert"></p>
+    </div>
+    <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Annuler</button><button class="btn btn-principal" type="submit">Créer le crédit</button></div></form>`;
+  const f = $("#form-credit", d);
+  const num = (n) => Number(String(f[n].value).replace(",", "."));
+  const apercu = () => {
+    const m = f.mensualite.value ? num("mensualite") : mensualiteCalculee(num("montant"), num("taux"), num("nb"), num("tva"), num("assur"));
+    const total = m * num("nb");
+    $("#credit-apercu", d).innerHTML = m > 0 ? `Mensualité : <strong>${mad(m)}</strong> · total remboursé ≈ ${mad(total)} · coût du crédit ≈ <strong>${mad(total - num("montant"))}</strong>` : "";
+    if (!f.deblocage.dataset.touche && f.premiere.value) { const p = new Date(`${f.premiere.value}T12:00:00`); p.setMonth(p.getMonth() - 1); f.deblocage.value = isoJour(p); }
+    $("#champ-deblocage", d).hidden = !f.entree.checked;
+  };
+  f.addEventListener("input", (e) => { if (e.target.name === "deblocage") f.deblocage.dataset.touche = "1"; apercu(); });
+  apercu();
+  $$("[data-fermer]", d).forEach((b) => b.addEventListener("click", () => d.close()));
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = $(".msg", f), btn = $("button[type=submit]", f);
+    if (!navigator.onLine) { msg.textContent = "Connexion internet nécessaire."; return; }
+    btn.disabled = true; btn.textContent = "Création…"; msg.textContent = "";
+    const { error } = await sb.rpc("mz_creer_credit", {
+      p_nom: f.nom.value.trim(), p_montant: num("montant"), p_taux: num("taux"), p_nb: Math.round(num("nb")), p_premiere: f.premiere.value,
+      p_wallet: Number(f.wallet.value), p_mensualite: f.mensualite.value ? num("mensualite") : null,
+      p_tva_pct: num("tva") || 0, p_assurance_pct: num("assur") || 0,
+      p_date_deblocage: f.entree.checked && f.deblocage.value ? f.deblocage.value : null, p_ajouter_entree: f.entree.checked,
+    });
+    btn.disabled = false; btn.textContent = "Créer le crédit";
+    if (error) { msg.textContent = erreur(error); return; }
+    d.close(); toast("Crédit ajouté"); await rafraichir();
+  });
+  d.showModal();
+  f.nom.focus();
 }
 
 // ============ Détail d'une opération ============
