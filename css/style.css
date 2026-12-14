@@ -361,3 +361,6 @@ dialog{color:var(--texte)}
 .det-attente{padding:.7rem .9rem;border-radius:12px;background:#fff4d6;color:#7a4b00;font-weight:600;font-size:.9rem}
 .det-attente.erreur{background:#fde2e2;color:#b42318}
 .badge-attente{align-self:flex-start;width:fit-content}
+
+.btn-icone.petit.suppr{color:var(--depense)}
+.pilule-danger{color:var(--depense);border-color:#f0c9c9}

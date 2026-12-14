@@ -71,7 +71,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612141932"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612141938"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
@@ -864,17 +864,19 @@ function vueCategories() {
                 ${s.n ? `<svg class="ic cat-chev-d" aria-hidden="true"><use href="#i-chev"/></svg>` : `<span class="cat-chev-d"></span>`}
               </button>
               ${admin ? `<button class="btn-icone petit" type="button" data-renommer-main="${esc(b.m)}" data-renommer-sous="${esc(s.nom)}" aria-label="Modifier ${esc(s.nom)}">${icone("i-edit")}</button>` : ""}
+              ${admin && !nbToutes(b.m, s.nom) ? `<button class="btn-icone petit suppr" type="button" data-suppr-main="${esc(b.m)}" data-suppr-sous="${esc(s.nom)}" aria-label="Supprimer ${esc(s.nom)}">${icone("i-trash")}</button>` : ""}
             </li>`).join("")}
           </ul>
           <div class="cat-actions">
             <button class="pilule pilule-pleine" type="button" data-voir-main="${esc(b.m)}" ${periodeAttr} ${b.n ? "" : "disabled"}>Voir les ${b.n} opérations</button>
-            <button class="pilule" type="button" data-ajout-sous="${esc(b.m)}">${icone("i-plus")}Sous-catégorie</button>
-            ${admin ? `<button class="pilule" type="button" data-renommer-main="${esc(b.m)}">${icone("i-edit")}Renommer</button>` : ""}
+            ${admin ? `<button class="pilule" type="button" data-ajout-sous="${esc(b.m)}">${icone("i-plus")}Sous-catégorie</button>
+            <button class="pilule" type="button" data-renommer-main="${esc(b.m)}">${icone("i-edit")}Renommer</button>
+            ${!nbToutes(b.m) ? `<button class="pilule pilule-danger" type="button" data-suppr-main="${esc(b.m)}">${icone("i-trash")}Supprimer</button>` : ""}` : ""}
           </div>
         </details>`;
       }).join("") : `<p class="carte aide" style="text-align:center">Aucune catégorie trouvée.</p>`}
     </section>
-    <button class="btn btn-principal" type="button" id="cat-nouvelle" style="align-self:center">${icone("i-plus")}Nouvelle catégorie</button>`;
+    ${admin ? `<button class="btn btn-principal" type="button" id="cat-nouvelle" style="align-self:center">${icone("i-plus")}Nouvelle catégorie</button>` : ""}`;
 
   $$("[data-periode]").forEach((b) => b.addEventListener("click", () => { etat.catPeriode = b.dataset.periode; vueCategories(); }));
   const champ = $("#cat-q");
@@ -882,7 +884,26 @@ function vueCategories() {
   $$(".cat-bloc").forEach((d) => d.addEventListener("toggle", () => { d.open ? etat.catOuvertes.add(d.dataset.main) : etat.catOuvertes.delete(d.dataset.main); }));
   $$("[data-ajout-sous]").forEach((b) => b.addEventListener("click", () => ouvrirEditionCat({ main: b.dataset.ajoutSous })));
   $$("[data-renommer-main]").forEach((b) => b.addEventListener("click", () => ouvrirEditionCat({ main: b.dataset.renommerMain, sous: b.dataset.renommerSous, renommer: true })));
-  $("#cat-nouvelle").addEventListener("click", () => ouvrirEditionCat({}));
+  $("#cat-nouvelle")?.addEventListener("click", () => ouvrirEditionCat({}));
+  $$("[data-suppr-main]").forEach((b) => b.addEventListener("click", () => supprimerCat(b.dataset.supprMain, b.dataset.supprSous)));
+}
+
+// Nombre d'opérations (tous types, tous portefeuilles, toutes dates) d'une catégorie / sous-catégorie
+const nbToutes = (main, sous) => etat.operations.filter((o) => o.main_category === main && (sous === undefined || o.category === sous)).length;
+
+async function supprimerCat(main, sous) {
+  if (!estAdmin()) return;
+  const n = nbToutes(main, sous);
+  if (n) return toast(`Impossible : ${n} opération${n > 1 ? "s utilisent" : " utilise"} cette catégorie`);
+  if (!navigator.onLine) return toast("Connexion internet nécessaire");
+  const nom = sous ?? main;
+  if (!confirm(sous ? `Supprimer la sous-catégorie « ${nom} » ?` : `Supprimer la catégorie « ${nom} » et ses sous-catégories ?`)) return;
+  let q = sb.from("categories").delete().eq("main", main);
+  if (sous !== undefined) q = q.eq("name", sous);
+  const { error } = await q;
+  if (error) return toast(erreur(error));
+  toast(sous ? "Sous-catégorie supprimée" : "Catégorie supprimée");
+  await rafraichir();
 }
 
 // Ajouter / renommer / déplacer une catégorie ou une sous-catégorie
