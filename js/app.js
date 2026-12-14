@@ -71,9 +71,9 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142045"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142051"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
-const peutModifier = (op) => !op.enAttente && peutModifierBase(op);
+const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!etat.moi?.wallet_id && op.wallet_id === etat.moi.wallet_id);
 const estSortie = (o) => o.kind === "depense" || o.kind === "retrait";
 function debutMois(d) { return new Date(d.getFullYear(), d.getMonth(), 1); }
@@ -998,42 +998,75 @@ function resumeCredit(c) {
 
 function vueCredits() {
   etat.creditOuvert ??= null;
+  const admin = estAdmin();
   const terrain = etat.terrains[0];
   const fins = terrain ? etat.financements.filter((f) => f.terrain_id === terrain.id) : [];
   const totFin = fins.reduce((t, f) => t + Number(f.montant), 0);
+  const resumes = etat.credits.map((c) => ({ c, r: resumeCredit(c) }));
+  const tot = (k) => resumes.reduce((t, x) => t + x.r[k], 0);
+  const actifs = resumes.filter((x) => x.r.prochaine);
+  const parMois = actifs.reduce((t, x) => t + Number(x.r.prochaine.mensualite), 0);
+  const emprunte = etat.credits.reduce((t, c) => t + Number(c.montant), 0);
+  const pctGlobal = emprunte ? Math.round(((emprunte - tot("restant")) / emprunte) * 100) : 0;
+  const anneau = (pct, coul, taille = 92) => {
+    const R = 40, L = 2 * Math.PI * R;
+    return `<svg class="anneau" width="${taille}" height="${taille}" viewBox="0 0 100 100" role="img" aria-label="${pct} % remboursé">
+      <circle cx="50" cy="50" r="${R}" fill="none" stroke="currentColor" stroke-opacity=".18" stroke-width="10"/>
+      <circle cx="50" cy="50" r="${R}" fill="none" stroke="${coul}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(L * pct) / 100} ${L}" transform="rotate(-90 50 50)"/>
+      <text x="50" y="50" text-anchor="middle" dominant-baseline="central" font-size="20" font-weight="800" fill="currentColor">${pct}%</text></svg>`;
+  };
+  const prochaines = actifs.map((x) => ({ ...x.r.prochaine, nom: x.c.nom, wallet: x.c.wallet_id })).sort((a, b) => a.date_echeance.localeCompare(b.date_echeance));
+  const jours = (d) => Math.round((new Date(`${d}T12:00:00`) - debutJour(new Date())) / 864e5);
+
   $("#vue").innerHTML = `
-    ${terrain ? `<section class="carte">
-      <div class="carte-tete"><h2>${esc(terrain.nom)}</h2><strong class="num">${mad(terrain.prix)}</strong></div>
-      ${terrain.notes ? `<p class="aide">${esc(terrain.notes)}</p>` : ""}
-      <div class="cat-barre-pile" style="margin:.8rem 0" aria-hidden="true">${fins.map((f) => `<span style="flex:${Number(f.montant)};background:${(TYPES_FIN[f.type] || TYPES_FIN.cash)[1]}"></span>`).join("")}</div>
-      <ul class="fin-liste">${fins.map((f) => {
-        const c = etat.credits.find((x) => x.id === f.credit_id);
-        const r = c ? resumeCredit(c) : null;
-        return `<li><span class="cat-point" style="--c:${(TYPES_FIN[f.type] || TYPES_FIN.cash)[1]}"></span>
-          <span class="cat-info"><strong>${esc(f.libelle)}</strong>${r ? `<span class="aide">Capital restant : ${mad(r.restant)}</span>` : ""}</span>
-          <span class="cat-montant"><strong class="num">${court(f.montant)}</strong><span class="aide">${Math.round((Number(f.montant) / (totFin || 1)) * 100)} %</span></span></li>`;
-      }).join("")}</ul>
+    ${resumes.length ? `<section class="credit-hero">
+      <div class="credit-hero-haut">
+        <div><p class="lib">Capital restant à rembourser</p><p class="val num">${mad(tot("restant"))}</p>
+          <p class="sous">sur ${mad(emprunte)} empruntés · ${etat.credits.length} crédit${etat.credits.length > 1 ? "s" : ""}</p></div>
+        ${anneau(pctGlobal, "#fff")}
+      </div>
+      <div class="credit-hero-chiffres">
+        <div><span>Par mois</span><strong class="num">${mad(parMois)}</strong></div>
+        <div><span>Frais bancaires payés</span><strong class="num">${mad(tot("fraisPayes"))}</strong></div>
+        <div><span>Reste à payer</span><strong class="num">${mad(tot("resteAPayer"))}</strong></div>
+      </div>
     </section>` : ""}
-    ${etat.credits.map((c) => {
-      const r = resumeCredit(c);
+
+    ${prochaines.length ? `<section class="carte">
+      <div class="carte-tete"><h2>Prochaines échéances</h2></div>
+      <ul class="liste-echeances">${prochaines.map((e) => {
+        const j = jours(e.date_echeance);
+        return `<li><span class="date-bloc"><strong>${new Date(`${e.date_echeance}T12:00:00`).getDate()}</strong><small>${fMoisCourt.format(new Date(`${e.date_echeance}T12:00:00`))}</small></span>
+          <span class="cat-info"><strong>${esc(e.nom)}</strong><span class="aide">Échéance ${e.n} · ${esc(nomPf(e.wallet))} · ${j <= 0 ? "aujourd'hui" : `dans ${j} jour${j > 1 ? "s" : ""}`}</span></span>
+          <strong class="num">${court(e.mensualite)}</strong></li>`;
+      }).join("")}</ul>
+      <p class="aide">Enregistrées automatiquement le jour de l'échéance : l'argent entre dans le portefeuille puis paie la banque.</p>
+    </section>` : ""}
+
+    ${resumes.map(({ c, r }) => {
       const pct = Math.round((r.payees.length / c.nb_echeances) * 100);
       const ouvert = etat.creditOuvert === c.id;
+      const pctCap = Math.round((r.capitalPaye / Number(c.montant)) * 100);
       return `<section class="carte credit">
-        <div class="carte-tete"><div><h2>${esc(c.nom)}</h2><p class="aide">${mad(c.montant)} · ${c.nb_echeances} mois · taux ${String(c.taux_nominal).replace(".", ",")} % HT · payé depuis ${esc(nomPf(c.wallet_id))}</p></div></div>
-        <div class="credit-prog"><div class="cat-jauge" style="--c:#7c3aed;height:10px"><span style="width:${pct}%"></span></div>
-          <p class="aide"><strong>${r.payees.length}</strong> / ${c.nb_echeances} échéances payées (${pct} %)</p></div>
+        <div class="credit-tete">
+          ${anneau(pctCap, "#0b7a55", 76)}
+          <div class="cat-info"><h2>${esc(c.nom)}</h2>
+            <p class="aide">${mad(c.montant)} · ${c.nb_echeances} mois · ${String(c.taux_nominal).replace(".", ",")} % HT</p>
+            <p class="aide">Payé depuis <strong>${esc(nomPf(c.wallet_id))}</strong> · fin ${dateEch(r.fin.date_echeance)}</p></div>
+        </div>
+        <div class="credit-ligne-temps" aria-hidden="true"><span style="width:${pct}%"></span></div>
+        <p class="aide" style="margin-top:-.4rem"><strong>${r.payees.length}</strong> / ${c.nb_echeances} échéances payées · capital remboursé ${pctCap} %</p>
         <div class="credit-chiffres">
           <div><span class="aide">Capital restant</span><strong class="num">${mad(r.restant)}</strong></div>
+          <div><span class="aide">Mensualité</span><strong class="num">${mad(c.mensualite)}</strong></div>
           <div><span class="aide">Capital remboursé</span><strong class="num">${mad(r.capitalPaye)}</strong></div>
-          <div><span class="aide">Intérêts, TVA, assurance payés</span><strong class="num">${mad(r.fraisPayes)}</strong></div>
-          <div><span class="aide">Reste à payer</span><strong class="num">${mad(r.resteAPayer)}</strong></div>
+          <div class="frais"><span class="aide">Intérêts, TVA, assurance</span><strong class="num">${mad(r.fraisPayes)}</strong></div>
         </div>
-        ${r.prochaine ? `<div class="credit-prochaine"><span>Prochaine échéance <strong>${dateEch(r.prochaine.date_echeance)}</strong> (n° ${r.prochaine.n})</span><strong class="num">${mad(r.prochaine.mensualite)}</strong></div>
-          <p class="aide">Enregistrée automatiquement ce jour-là comme dépense du portefeuille ${esc(nomPf(c.wallet_id))}. Fin du crédit : ${dateEch(r.fin.date_echeance)}.</p>`
-          : `<div class="credit-prochaine fini">Crédit entièrement remboursé</div>`}
+        ${r.prochaine ? "" : `<div class="credit-prochaine fini">Crédit entièrement remboursé</div>`}
         <div class="cat-actions" style="padding:0;border:none">
-        <button class="pilule" type="button" data-tableau="${c.id}" aria-expanded="${ouvert}">${icone("i-list")}${ouvert ? "Masquer" : "Voir"} le tableau d'amortissement</button>
-        ${estAdmin() ? `<button class="pilule pilule-danger" type="button" data-suppr-credit="${c.id}">${icone("i-trash")}Supprimer</button>` : ""}
+          <button class="pilule" type="button" data-tableau="${c.id}" aria-expanded="${ouvert}">${icone("i-list")}${ouvert ? "Masquer" : "Voir"} le tableau</button>
+          ${admin ? `<button class="pilule" type="button" data-modif-credit="${c.id}">${icone("i-edit")}Modifier</button>
+          <button class="pilule pilule-danger" type="button" data-suppr-credit="${c.id}">${icone("i-trash")}Supprimer</button>` : ""}
         </div>
         ${ouvert ? `<div class="table-wrap"><table class="tableau-amort">
           <thead><tr><th>N°</th><th>Échéance</th><th class="montant">Mensualité</th><th class="montant">Capital</th><th class="montant">Intérêts HT</th><th class="montant">TVA</th><th class="montant">Assurance</th><th class="montant">Capital restant</th><th>État</th></tr></thead>
@@ -1045,9 +1078,26 @@ function vueCredits() {
         </table></div>` : ""}
       </section>`;
     }).join("")}
+
+    ${terrain ? `<section class="carte">
+      <div class="carte-tete"><h2>${esc(terrain.nom)}</h2><strong class="num">${mad(terrain.prix)}</strong></div>
+      <p class="aide">Financement${terrain.notes ? ` · ${esc(terrain.notes)}` : ""}</p>
+      <div class="cat-barre-pile" style="margin:.8rem 0;height:12px" aria-hidden="true">${fins.map((f) => `<span style="flex:${Number(f.montant)};background:${(TYPES_FIN[f.type] || TYPES_FIN.cash)[1]}"></span>`).join("")}</div>
+      <ul class="fin-liste">${fins.map((f) => {
+        const c = etat.credits.find((x) => x.id === f.credit_id);
+        const r = c ? resumeCredit(c) : null;
+        return `<li><span class="cat-point" style="--c:${(TYPES_FIN[f.type] || TYPES_FIN.cash)[1]}"></span>
+          <span class="cat-info"><strong>${esc(f.libelle)}</strong><span class="aide">${(TYPES_FIN[f.type] || TYPES_FIN.cash)[0]}${r ? ` · capital restant ${mad(r.restant)}` : ""}</span></span>
+          <span class="cat-montant"><strong class="num">${court(f.montant)}</strong><span class="aide">${Math.round((Number(f.montant) / (totFin || 1)) * 100)} %</span></span></li>`;
+      }).join("")}</ul>
+    </section>` : ""}
+
     ${!terrain && !etat.credits.length ? `<p class="carte aide">Aucun crédit enregistré.</p>` : ""}
-    ${estAdmin() ? `<button class="btn btn-principal" type="button" id="credit-ajout" style="align-self:center">${icone("i-plus")}Ajouter un crédit</button>` : ""}`;
+    ${admin ? `<button class="btn btn-principal" type="button" id="credit-ajout" style="align-self:center">${icone("i-plus")}Ajouter un crédit</button>`
+      : `<p class="aide" style="text-align:center">Seul l'administrateur peut ajouter ou modifier un crédit.</p>`}`;
+
   $("#credit-ajout")?.addEventListener("click", ouvrirAjoutCredit);
+  $$("[data-modif-credit]").forEach((b) => b.addEventListener("click", () => ouvrirModifCredit(etat.credits.find((x) => x.id === Number(b.dataset.modifCredit)))));
   $$("[data-suppr-credit]").forEach((b) => b.addEventListener("click", async () => {
     const c = etat.credits.find((x) => x.id === Number(b.dataset.supprCredit));
     if (!c || !confirm(`Supprimer « ${c.nom} », son tableau et toutes ses opérations (entrée du crédit, mensualités) ? Cette action est définitive.`)) return;
@@ -1061,6 +1111,31 @@ function vueCredits() {
     vueCredits();
     if (etat.creditOuvert) $(".tableau-amort tr.prochaine")?.scrollIntoView({ block: "center" });
   }));
+}
+
+// Modifier le nom ou le portefeuille d'un crédit (admin) : s'applique aux prochaines échéances
+function ouvrirModifCredit(c) {
+  if (!c || !estAdmin()) return;
+  let d = $("#dlg-credit-modif");
+  if (!d) { d = document.createElement("dialog"); d.id = "dlg-credit-modif"; d.className = "feuille"; d.setAttribute("aria-labelledby", "credit-modif-titre"); document.body.append(d); }
+  d.innerHTML = `<form id="form-credit-modif">
+    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="credit-modif-titre">Modifier le crédit</h2><span class="espace-ic"></span></div>
+    <div class="feuille-corps pile">
+      <label class="champ">Nom du crédit<input name="nom" required value="${esc(c.nom)}"></label>
+      <label class="champ">Payé depuis le portefeuille<select name="wallet">${etat.portefeuilles.map((w) => `<option value="${w.id}" ${w.id === c.wallet_id ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>
+      <p class="aide">Le portefeuille choisi sera utilisé pour les prochaines échéances. Les échéances déjà enregistrées ne changent pas.</p>
+      <p class="msg" role="alert"></p>
+    </div>
+    <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Annuler</button><button class="btn btn-principal" type="submit">Enregistrer</button></div></form>`;
+  $$("[data-fermer]", d).forEach((b) => b.addEventListener("click", () => d.close()));
+  $("#form-credit-modif", d).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const { error } = await sb.from("credits").update({ nom: f.nom.value.trim(), wallet_id: Number(f.wallet.value) }).eq("id", c.id);
+    if (error) { $(".msg", f).textContent = erreur(error); return; }
+    d.close(); toast("Crédit modifié"); await rafraichir();
+  });
+  d.showModal();
 }
 
 // Mensualité TTC calculée comme la banque : taux HT + TVA sur intérêts + assurance sur capital restant

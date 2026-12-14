@@ -1,0 +1,5 @@
+-- 017 : seules les opérations liées à un crédit sont réservées à l'administrateur.
+-- Déclencheur proteger_operations_credit sur transactions : un membre non admin
+-- (auth.uid() non nul) ne peut ni modifier ni supprimer une opération dont credit_id
+-- est renseigné, ni créer/modifier une opération avec credit_id.
+-- Les fonctions planifiées (auth.uid() nul) restent autorisées.

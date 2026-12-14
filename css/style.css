@@ -381,3 +381,29 @@ dialog{color:var(--texte)}
 .tableau-amort tr.payee td{color:var(--doux)}
 .tableau-amort tr.prochaine td{background:#fff4d6;font-weight:700}
 .badge-payee{display:inline-block;padding:.05rem .45rem;border-radius:999px;background:var(--primaire-f);color:var(--primaire);font-weight:700;font-size:.72rem}
+
+/* ---- Crédits : nouvelle présentation ---- */
+.credit-hero{border-radius:20px;padding:1.2rem 1.15rem 1rem;margin-bottom:1rem;color:#fff;background:radial-gradient(420px 220px at 110% -20%,#19b383 0,transparent 60%),linear-gradient(150deg,#0b7a55,#075c40);box-shadow:0 10px 28px -14px rgba(7,92,64,.7)}
+.credit-hero-haut{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.credit-hero .lib{margin:0;font-size:.85rem;opacity:.85}
+.credit-hero .val{margin:.15rem 0;font-size:1.75rem;font-weight:800;letter-spacing:-.02em}
+.credit-hero .sous{margin:0;font-size:.8rem;opacity:.8}
+.credit-hero .anneau{flex:none;color:#fff}
+.credit-hero-chiffres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin-top:1rem;padding-top:.85rem;border-top:1px solid rgba(255,255,255,.2)}
+.credit-hero-chiffres span{display:block;font-size:.72rem;opacity:.8;line-height:1.25}
+.credit-hero-chiffres strong{display:block;margin-top:.2rem;font-size:.82rem;overflow-wrap:anywhere}
+.anneau{flex:none}
+.liste-echeances{list-style:none;margin:0 0 .6rem;padding:0;display:grid;gap:.5rem}
+.liste-echeances li{display:flex;align-items:center;gap:.75rem;padding:.6rem .7rem;border:1px solid var(--ligne);border-radius:14px}
+.liste-echeances .cat-info{flex:1;min-width:0}
+.date-bloc{flex:none;width:48px;height:52px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--primaire-f);color:var(--primaire);line-height:1}
+.date-bloc strong{font-size:1.25rem;font-weight:800}
+.date-bloc small{font-size:.7rem;text-transform:uppercase;margin-top:.15rem}
+.credit-tete{display:flex;align-items:center;gap:.9rem;margin-bottom:.8rem}
+.credit-tete h2{margin:0 0 .2rem}
+.credit-tete .aide{margin:.1rem 0}
+.credit-tete .anneau{color:var(--texte,#111)}
+.credit-ligne-temps{height:8px;border-radius:99px;background:var(--primaire-f);overflow:hidden;margin-bottom:.75rem}
+.credit-ligne-temps span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--primaire),var(--primaire-2))}
+.credit-chiffres .frais strong{color:#b45309}
+@media (max-width:360px){.credit-hero-chiffres{grid-template-columns:1fr 1fr}.credit-hero .val{font-size:1.5rem}}
