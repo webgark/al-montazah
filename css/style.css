@@ -456,3 +456,5 @@ dialog{color:var(--texte)}
 .projet-actions{display:flex;gap:.5rem;margin-top:.75rem;flex-wrap:wrap}
 tr[data-wallet] input[name=name]{min-width:7.5rem}
 tr[data-wallet] select[name=proprietaire]{min-width:8rem}
+.pf-ajout{display:flex;align-items:flex-end;gap:.6rem;margin-top:1rem}
+.pf-ajout .btn{display:inline-flex;align-items:center;gap:.35rem;white-space:nowrap}

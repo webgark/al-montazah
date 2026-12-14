@@ -71,14 +71,15 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142311"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612142321"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
 // ============ Projets ============
 const projetCourant = () => {
   const id = Number(localStorage.getItem("mz_projet")) || 1;
-  return (etat.projets || []).some((p) => p.id === id) ? id : 1;
+  const liste = etat.projets || [];
+  return liste.some((p) => p.id === id) ? id : liste[0]?.id ?? 1;
 };
 const THEMES_PROJET = [
   ["#0b7a55", "#0e9a6b", "#e3f4ec"], ["#1c5fb4", "#2b72cc", "#e4edf9"], ["#6d28d9", "#7c3aed", "#efe8fc"],
@@ -93,6 +94,8 @@ const themeProjet = (id = projetCourant()) => {
 const nomProjet = (id = projetCourant()) => (etat.projets || []).find((p) => p.id === id)?.nom ?? "Al Montazah";
 // Portefeuille de l'utilisateur dans le projet affiché
 function monPf() {
+  const lien = (etat.projetMembres || []).find((x) => x.projet_id === projetCourant() && x.user_id === etat.moi?.user_id);
+  if (lien?.wallet_id && (etat.portefeuilles || []).some((w) => w.id === lien.wallet_id)) return lien.wallet_id;
   const pf = (etat.portefeuilles || []).find((w) => w.proprietaire && w.proprietaire === etat.moi?.user_id);
   if (pf) return pf.id;
   const w = etat.moi?.wallet_id;
@@ -125,7 +128,7 @@ function appliquerProjet() {
   if (bp) {
     bp.innerHTML = `<span class="bp-av">${esc(nomProjet().slice(0, 1).toUpperCase())}</span><span class="bp-txt"><small>Projet</small><strong>${esc(nomProjet())}</strong></span><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg>`;
     bp.setAttribute("aria-label", `Projet : ${nomProjet()}. Changer de projet`);
-    bp.hidden = !estAdmin();
+    bp.hidden = !(estAdmin() || etat.projets.length > 1);
   }
 }
 function changerProjet(id) {
@@ -446,13 +449,15 @@ async function charger() {
       chargerTout("transaction_photos", "id,transaction_id,path", null),
     ]);
     for (const r of [pf, soldes, cats, membres]) if (r.error) throw r.error;
-    const [terr, cre, ech, fin, proj] = await Promise.all([
+    const [terr, cre, ech, fin, proj, pm] = await Promise.all([
       sb.from("terrains").select("*").order("id"),
       sb.from("credits").select("*").order("id"),
       sb.from("credit_echeances").select("credit_id,n,date_echeance,mensualite,capital,interets,tva,assurance,capital_restant,statut").order("credit_id").order("n"),
       sb.from("terrain_financements").select("*").order("id"),
       sb.from("projets").select("*").order("id"),
+      sb.from("projet_membres").select("*"),
     ]);
+    etat.projetMembres = pm.data || [];
     etat.projets = proj.data?.length ? proj.data : [{ id: 1, nom: "Al Montazah" }];
     etat.terrains = terr.data || []; etat.credits = cre.data || []; etat.echeances = ech.data || []; etat.financements = fin.data || [];
     const pref = await sb.from("preferences").select("pf_exclus").eq("user_id", etat.moi.user_id).maybeSingle();
@@ -465,7 +470,7 @@ async function charger() {
     etat.photos = new Map();
     photos.forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
     etat.horsLigne = false;
-    cacheEcrire(`donnees-${etat.moi.user_id}`, { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, membres: etat.membres, photos: photos, exclus: [...etat.pfExclus], terrains: etat.terrains, credits: etat.credits, echeances: etat.echeances, financements: etat.financements, projets: etat.projets, le: Date.now() });
+    cacheEcrire(`donnees-${etat.moi.user_id}`, { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, membres: etat.membres, photos: photos, exclus: [...etat.pfExclus], terrains: etat.terrains, credits: etat.credits, echeances: etat.echeances, financements: etat.financements, projets: etat.projets, projetMembres: etat.projetMembres, le: Date.now() });
     $("#sous-titre").textContent = `${etat.moi.display_name || identifiant(etat.moi)}${monPf() ? " · " + nomPf(monPf()) : ""}${estAdmin() ? " · Admin" : ""}`;
   } catch (e) {
     const snap = estErreurReseau(e) ? await cacheLire(`donnees-${etat.moi.user_id}`) : null;
@@ -476,6 +481,7 @@ async function charger() {
       etat.terrains = snap.terrains || []; etat.credits = snap.credits || []; etat.echeances = snap.echeances || []; etat.financements = snap.financements || [];
       etat.pfExclus = new Set(snap.exclus || []);
       etat.projets = snap.projets || [{ id: 1, nom: "Al Montazah" }];
+      etat.projetMembres = snap.projetMembres || [];
       etat.photos = new Map();
       (snap.photos || []).forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
       $("#sous-titre").textContent = `${etat.moi.display_name || identifiant(etat.moi)} · hors ligne`;
@@ -739,7 +745,7 @@ function vuePortefeuilles() {
     <div class="pf-grille">
       ${liste.map((w) => {
         const depMois = etat.operations.filter((o) => estSortie(o) && o.wallet_id === w.id && new Date(o.occurred_at) >= mois).reduce((t, o) => t + Number(o.amount), 0);
-        const membres = etat.membres.filter((m) => m.wallet_id === w.id).map((m) => m.display_name || identifiant(m).split("@")[0]);
+        const membres = etat.membres.filter((m) => etat.projetMembres.some((x) => x.projet_id === projetCourant() && x.user_id === m.user_id && x.wallet_id === w.id) || m.proprietaire === w.id).map((m) => m.display_name || identifiant(m).split("@")[0]);
         const exclu = estExclu(w.id);
         return `<div class="pf-carte ${w.is_active ? "" : "inactif"} ${exclu ? "exclu" : ""}" style="background:${GRADIENTS[w.id % GRADIENTS.length]}">
           <button class="pf-oeil" type="button" data-oeil="${w.id}" aria-pressed="${exclu}" aria-label="${exclu ? "Compter" : "Ne pas compter"} ${esc(w.name)} dans le total" title="${exclu ? "Compter dans le total" : "Ne pas compter dans le total"}">${icone(exclu ? "i-oeil-barre" : "i-oeil")}</button>
@@ -749,7 +755,19 @@ function vuePortefeuilles() {
           <div class="pf-bas"><span>Ce mois : −${court(depMois)}</span><span>${membres.length ? esc(membres.join(", ")) : "Aucun membre"}</span></div>
         </button></div>`;
       }).join("")}
-    </div>`;
+    </div>
+    ${estAdmin() ? `<form id="form-pf-rapide" class="carte pf-ajout">
+      <label class="champ" style="flex:1">Nouveau portefeuille<input name="name" required maxlength="40" placeholder="Ex. : Caisse" autocomplete="off"></label>
+      <button class="btn btn-principal" type="submit">${icone("i-plus")}Ajouter</button>
+    </form>` : ""}`;
+  $("#form-pf-rapide")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const nom = e.target.name.value.trim();
+    if (!navigator.onLine) return toast("Connexion internet nécessaire");
+    const { error } = await sb.from("wallets").insert({ name: nom, projet_id: projetCourant() });
+    if (error) return toast(error.code === "23505" ? "Ce nom existe déjà dans ce projet" : erreur(error));
+    toast(`Portefeuille « ${nom} » ajouté`); await rafraichir();
+  });
   $$("[data-oeil]").forEach((b) => b.addEventListener("click", async () => { await basculerExclu(b.dataset.oeil); vuePortefeuilles(); }));
   $$("[data-pf]").forEach((b) => b.addEventListener("click", () => {
     etat.filtres = { ...filtresVides(), wallet: b.dataset.pf };
@@ -1124,7 +1142,7 @@ document.addEventListener("click", (e) => { if (e.target.closest("#btn-projet"))
 
 // Feuille « Changer de projet »
 function ouvrirChoixProjet() {
-  if (!estAdmin() || !etat.brut) return;
+  if (!etat.brut) return;
   const b = etat.brut, pid = projetCourant();
   let dlg = $("#dlg-projets");
   if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "dlg-projets"; dlg.className = "feuille"; dlg.setAttribute("aria-labelledby", "dp-titre"); document.body.append(dlg); }
@@ -1140,7 +1158,7 @@ function ouvrirChoixProjet() {
   };
   dlg.innerHTML = `<div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="dp-titre">Changer de projet</h2><span class="espace-ic"></span></div>
     <div class="feuille-corps"><ul class="liste-projets">${etat.projets.map(ligne).join("")}</ul></div>
-    <div class="feuille-pied"><a class="btn" href="#/projets" data-fermer style="flex:1">${icone("c-construction")}Gérer les projets</a></div>`;
+    ${estAdmin() ? `<div class="feuille-pied"><a class="btn" href="#/projets" data-fermer style="flex:1">${icone("c-construction")}Gérer les projets</a></div>` : ""}`;
   $$("[data-fermer]", dlg).forEach((x) => x.addEventListener("click", () => dlg.close()));
   $$("[data-choix-projet]", dlg).forEach((x) => x.addEventListener("click", () => {
     const id = Number(x.dataset.choixProjet);
@@ -1252,6 +1270,7 @@ function vueProjets() {
       if (error) throw error.code === "23505" ? new Error("Un projet porte déjà ce nom") : error;
       const noms = [...new Set(f.pfs.value.split("\n").map((s) => s.trim()).filter(Boolean))];
       if (noms.length) { const r = await sb.from("wallets").insert(noms.map((name) => ({ name, projet_id: proj.id }))); if (r.error) throw r.error; }
+      await sb.from("projet_membres").insert({ projet_id: proj.id, user_id: etat.moi.user_id });
       localStorage.setItem("mz_projet", String(proj.id));
       toast("Projet créé");
       await charger();
@@ -1721,11 +1740,16 @@ $("#btn-supprimer-op").addEventListener("click", async () => {
 
 // ============ Vue : Administration ============
 function vueAdmin() {
-  const optsPf = (sel) => `<option value="">— Aucun —</option>${(etat.brut?.pf || etat.portefeuilles).filter((w) => (w.projet_id ?? 1) === 1).map((w) => `<option value="${w.id}" ${w.id === sel ? "selected" : ""}>${esc(w.name)}</option>`).join("")}`;
+  const pid = projetCourant();
+  const optsPf = (sel) => `<option value="">— Aucun —</option>${etat.portefeuilles.map((w) => `<option value="${w.id}" ${w.id === sel ? "selected" : ""}>${esc(w.name)}</option>`).join("")}`;
+  const liens = etat.projetMembres.filter((x) => x.projet_id === pid);
+  const membresProjet = etat.membres.filter((m) => liens.some((x) => x.user_id === m.user_id)).map((m) => ({ ...m, wallet_id: liens.find((x) => x.user_id === m.user_id).wallet_id }));
+  const autres = etat.membres.filter((m) => !liens.some((x) => x.user_id === m.user_id));
   $("#vue").innerHTML = `
     <section class="carte">
-      <div class="carte-tete"><h2>Membres (${etat.membres.length})</h2></div>
-      ${etat.membres.map((m) => `
+      <div class="carte-tete"><h2>Membres · ${esc(nomProjet())} (${membresProjet.length})</h2></div>
+      <p class="aide" style="margin:-.2rem 0 .6rem">Chaque membre voit seulement les projets dont il fait partie. L'administrateur voit tous les projets.</p>
+      ${membresProjet.map((m) => `
         <div class="membre" data-membre="${m.user_id}">
           <div class="membre-tete"><span class="av">${esc(initiales(m.display_name || identifiant(m)))}</span><div><strong>${esc(m.display_name || "Sans nom")}</strong><span>${m.username ? "Identifiant : " + esc(m.username) : esc(m.email) + " (pas encore d'identifiant)"}</span></div></div>
           <div class="membre-champs">
@@ -1737,13 +1761,22 @@ function vueAdmin() {
           <div class="membre-actions">
             <button class="btn btn-petit btn-principal" data-act="enregistrer" type="button">Enregistrer</button>
             <button class="btn btn-petit" data-act="mdp" type="button">Nouveau mot de passe</button>
-            ${m.user_id === etat.moi.user_id ? "" : '<button class="btn btn-petit btn-danger" data-act="supprimer" type="button">Supprimer</button>'}
+            ${m.user_id === etat.moi.user_id ? "" : '<button class="btn btn-petit btn-danger" data-act="retirer" type="button">Retirer du projet</button>'}
           </div>
         </div>`).join("")}
     </section>
 
+    ${autres.length ? `<section class="carte">
+      <h2>Ajouter une personne qui a déjà un compte</h2>
+      <form id="form-membre-existant" class="grille2" style="margin-top:.8rem">
+        <label class="champ">Personne<select name="user_id" required>${autres.map((m) => `<option value="${m.user_id}">${esc(m.display_name || m.username || "—")}</option>`).join("")}</select></label>
+        <label class="champ">Portefeuille dans ce projet<select name="wallet_id">${optsPf(null)}</select></label>
+        <button class="btn btn-principal" type="submit" style="align-self:end">Ajouter au projet</button>
+      </form>
+    </section>` : ""}
+
     <section class="carte">
-      <h2>Ajouter un membre</h2>
+      <h2>Nouveau compte dans ce projet</h2>
       <p class="aide" style="margin:.35rem 0 .9rem">Aucun e-mail n'est nécessaire : la personne se connecte avec son <strong>identifiant</strong> et son <strong>mot de passe</strong>. Elle pourra changer le mot de passe dans « Mon compte ».</p>
       <form id="form-membre" class="grille2">
         <label class="champ">Nom<input name="display_name" required></label>
@@ -1779,7 +1812,11 @@ function vueAdmin() {
     $$("[data-act]", bloc).forEach((b) => b.addEventListener("click", async () => {
       try {
         if (b.dataset.act === "enregistrer") {
-          const maj = { display_name: $("[name=display_name]", bloc).value.trim() || null, wallet_id: Number($("[name=wallet_id]", bloc).value) || null };
+          const wid = Number($("[name=wallet_id]", bloc).value) || null;
+          const maj = { display_name: $("[name=display_name]", bloc).value.trim() || null };
+          if (pid === 1) maj.wallet_id = wid;
+          const rl = await sb.from("projet_membres").update({ wallet_id: wid }).eq("projet_id", pid).eq("user_id", uid);
+          if (rl.error) throw rl.error;
           if (uid !== etat.moi.user_id) maj.role = $("[name=role]", bloc).value;
           const { error } = await sb.from("members").update(maj).eq("user_id", uid);
           if (error) throw error;
@@ -1794,6 +1831,13 @@ function vueAdmin() {
           if (!pw) return;
           await fonctionAdmin({ action: "mot_de_passe", user_id: uid, password: pw });
           toast("Mot de passe modifié");
+        } else if (b.dataset.act === "retirer") {
+          const m = etat.membres.find((x) => x.user_id === uid);
+          if (!confirm(`Retirer ${m?.display_name || "ce membre"} du projet « ${nomProjet()} » ? Son compte et ses opérations sont conservés.`)) return;
+          const { error } = await sb.from("projet_membres").delete().eq("projet_id", pid).eq("user_id", uid);
+          if (error) throw error;
+          if (pid === 1) await sb.from("members").update({ wallet_id: null }).eq("user_id", uid);
+          toast("Membre retiré du projet");
         } else if (b.dataset.act === "supprimer") {
           if (!confirm("Supprimer ce compte ? Ses opérations sont conservées.")) return;
           await fonctionAdmin({ action: "supprimer", user_id: uid });
@@ -1805,12 +1849,21 @@ function vueAdmin() {
     }));
   });
 
+  $("#form-membre-existant")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const { error } = await sb.from("projet_membres").insert({ projet_id: pid, user_id: f.user_id.value, wallet_id: Number(f.wallet_id.value) || null });
+    if (error) return toast(erreur(error));
+    toast("Ajouté au projet"); await rafraichir();
+  });
   $("#form-membre").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target, btn = $("button", f), msg = $("#msg-membre");
     msg.className = "msg"; msg.textContent = ""; btn.disabled = true;
     try {
-      const r = await fonctionAdmin({ action: "creer", display_name: f.display_name.value, username: f.username.value, password: f.password.value, wallet_id: f.wallet_id.value || null, role: f.role.value });
+      const r = await fonctionAdmin({ action: "creer", display_name: f.display_name.value, username: f.username.value, password: f.password.value, wallet_id: pid === 1 ? f.wallet_id.value || null : null, role: f.role.value });
+      const rl = await sb.from("projet_membres").insert({ projet_id: pid, user_id: r.user_id, wallet_id: Number(f.wallet_id.value) || null });
+      if (rl.error) throw rl.error;
       const info = `Compte créé. Nom d'utilisateur : ${r.username} — mot de passe : ${f.password.value}. Notez-les et transmettez-les à la personne.`;
       await rafraichir();
       const m = $("#msg-membre"); m.className = "msg ok"; m.textContent = info;
