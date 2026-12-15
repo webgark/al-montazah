@@ -1,8 +1,8 @@
 // Service worker : garde l'application sur le téléphone pour qu'elle s'ouvre sans internet.
 // Les données (Supabase) ne passent pas par ici : elles sont gardées par l'application (IndexedDB).
-const CACHE = "mz-app-v1";
+const CACHE = "mz-app-v2";
 const COQUILLE = ["./", "index.html", "css/style.css", "js/app.js", "js/config.js"];
-const SUPABASE_JS = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+const SUPABASE_JS = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
 
 // Met en cache un module jsdelivr et ses imports (/npm/...)
 async function cacherModule(cache, url, vus = new Set(), profondeur = 0) {
