@@ -130,7 +130,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612151904"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612151945"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 // Dupliquer = créer une nouvelle opération : il faut pouvoir saisir (admin ou membre avec portefeuille)
@@ -1547,6 +1547,9 @@ const fDateCourte = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2
 const dateEch = (d) => fDateCourte.format(new Date(`${d}T12:00:00`));
 const TYPES_FIN = { credit: ["Crédit", "#7c3aed"], cash: ["Espèces", "#0b7a55"], apport: ["Apport", "#b45309"] };
 
+const estManuel = (c) => c.mode_remboursement === "manuel";
+const libPreteur = (c) => c.preteur_type === "personne" ? `Prêté par ${c.preteur_nom || "une personne"}` : `Banque${c.preteur_nom ? ` · ${c.preteur_nom}` : ""}`;
+const libMode = (c) => estManuel(c) ? "Remboursement manuel" : "Prélèvement automatique";
 function resumeCredit(c) {
   const ech = etat.echeances.filter((e) => e.credit_id === c.id);
   const payees = ech.filter((e) => e.statut !== "a_venir");
@@ -1570,6 +1573,7 @@ function typeContribution(o) {
   const c = o.category || "";
   if (/^Crédit bancaire/i.test(c)) return null; // argent de la banque, pas de leur poche
   if (c === "Versement mensuel pour le crédit") return "mensualites";
+  if (o.credit_id) return null; // argent prêté (banque ou personne), pas de leur poche
   if (o.main_category === "Financement terrain") return "terrain";
   return "ajouts";
 }
@@ -1780,7 +1784,7 @@ function vueCredits() {
       <circle cx="50" cy="50" r="${R}" fill="none" stroke="${coul}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(L * pct) / 100} ${L}" transform="rotate(-90 50 50)"/>
       <text x="50" y="50" text-anchor="middle" dominant-baseline="central" font-size="20" font-weight="800" fill="currentColor">${pct}%</text></svg>`;
   };
-  const prochaines = actifs.map((x) => ({ ...x.r.prochaine, nom: x.c.nom, wallet: x.c.wallet_id })).sort((a, b) => a.date_echeance.localeCompare(b.date_echeance));
+  const prochaines = actifs.map((x) => ({ ...x.r.prochaine, nom: x.c.nom, wallet: x.c.wallet_id, credit: x.c })).sort((a, b) => a.date_echeance.localeCompare(b.date_echeance));
   const jours = (d) => Math.round((new Date(`${d}T12:00:00`) - debutJour(new Date())) / 864e5);
 
   $("#vue").innerHTML = `
@@ -1792,7 +1796,7 @@ function vueCredits() {
       </div>
       <div class="credit-hero-chiffres">
         <div><span>Par mois</span><strong class="num">${mad(parMois)}</strong></div>
-        <div><span>Frais bancaires payés</span><strong class="num">${mad(tot("fraisPayes"))}</strong></div>
+        <div><span>Intérêts et frais payés</span><strong class="num">${mad(tot("fraisPayes"))}</strong></div>
         <div><span>Reste à payer</span><strong class="num">${mad(tot("resteAPayer"))}</strong></div>
       </div>
     </section>` : ""}
@@ -1801,11 +1805,14 @@ function vueCredits() {
       <div class="carte-tete"><h2>Prochaines échéances</h2></div>
       <ul class="liste-echeances">${prochaines.map((e) => {
         const j = jours(e.date_echeance);
-        return `<li><span class="date-bloc"><strong>${new Date(`${e.date_echeance}T12:00:00`).getDate()}</strong><small>${fMoisCourt.format(new Date(`${e.date_echeance}T12:00:00`))}</small></span>
-          <span class="cat-info"><strong>${esc(e.nom)}</strong><span class="aide">Échéance ${e.n} · ${esc(nomPf(e.wallet))} · ${j <= 0 ? "aujourd'hui" : `dans ${j} jour${j > 1 ? "s" : ""}`}</span></span>
-          <strong class="num">${court(e.mensualite)}</strong></li>`;
+        const man = estManuel(e.credit), retard = man && j < 0;
+        const quand = j === 0 ? "aujourd'hui" : j > 0 ? `dans ${j} jour${j > 1 ? "s" : ""}` : man ? `en retard de ${-j} jour${j < -1 ? "s" : ""}` : "aujourd'hui";
+        return `<li class="${retard ? "ech-retard" : ""}"><span class="date-bloc"><strong>${new Date(`${e.date_echeance}T12:00:00`).getDate()}</strong><small>${fMoisCourt.format(new Date(`${e.date_echeance}T12:00:00`))}</small></span>
+          <span class="cat-info"><strong>${esc(e.nom)}</strong><span class="aide">Échéance ${e.n} · ${esc(nomPf(e.wallet))} · <span class="${retard ? "txt-retard" : ""}">${quand}</span></span>
+            <span class="aide">${esc(libPreteur(e.credit))} · ${man ? "à payer à la main" : "automatique"}</span></span>
+          <span class="ech-droite"><strong class="num">${court(e.mensualite)}</strong>${man && admin ? `<button class="pilule pilule-petite" type="button" data-echeance="${e.credit_id}:${e.n}">Payer</button>` : ""}</span></li>`;
       }).join("")}</ul>
-      <p class="aide">Enregistrées automatiquement le jour de l'échéance : l'argent entre dans le portefeuille puis paie la banque.</p>
+      <p class="aide">${prochaines.some((e) => !estManuel(e.credit)) ? "Automatique : enregistrée toute seule le jour de l'échéance (l'argent entre dans le portefeuille puis rembourse le prêteur). " : ""}${prochaines.some((e) => estManuel(e.credit)) ? "Manuel : rien ne se fait tout seul, l'administrateur appuie sur « Payer » quand l'argent est rendu." : ""}</p>
     </section>` : ""}
 
     ${resumes.map(({ c, r }) => {
@@ -1816,18 +1823,20 @@ function vueCredits() {
         <div class="credit-tete">
           ${anneau(pctCap, "#0b7a55", 76)}
           <div class="cat-info"><h2>${esc(c.nom)}</h2>
-            <p class="aide">${mad(c.montant)} · ${c.nb_echeances} mois · ${String(c.taux_nominal).replace(".", ",")} % HT</p>
+            <p class="credit-badges"><span class="badge-preteur ${c.preteur_type === "personne" ? "personne" : ""}">${icone(c.preteur_type === "personne" ? "i-user" : "c-banque")}${esc(libPreteur(c))}</span><span class="badge-mode ${estManuel(c) ? "manuel" : ""}">${libMode(c)}</span></p>
+            <p class="aide">${mad(c.montant)} · ${c.nb_echeances} ${estManuel(c) ? `échéance${c.nb_echeances > 1 ? "s" : ""}` : "mois"}${Number(c.taux_nominal) ? ` · ${String(c.taux_nominal).replace(".", ",")} % HT` : " · sans intérêts"}</p>
             <p class="aide">Payé depuis <strong>${esc(nomPf(c.wallet_id))}</strong> · fin ${dateEch(r.fin.date_echeance)}</p></div>
         </div>
         <div class="credit-ligne-temps" aria-hidden="true"><span style="width:${pct}%"></span></div>
         <p class="aide" style="margin-top:-.4rem"><strong>${r.payees.length}</strong> / ${c.nb_echeances} échéances payées · capital remboursé ${pctCap} %</p>
         <div class="credit-chiffres">
           <div><span class="aide">Capital restant</span><strong class="num">${mad(r.restant)}</strong></div>
-          <div><span class="aide">Mensualité</span><strong class="num">${mad(c.mensualite)}</strong></div>
+          <div><span class="aide">${estManuel(c) && c.nb_echeances === 1 ? "À rendre" : "Mensualité"}</span><strong class="num">${mad(c.mensualite)}</strong></div>
           <div><span class="aide">Capital remboursé</span><strong class="num">${mad(r.capitalPaye)}</strong></div>
           <div class="frais"><span class="aide">Intérêts, TVA, assurance</span><strong class="num">${mad(r.fraisPayes)}</strong></div>
         </div>
-        ${r.prochaine ? "" : `<div class="credit-prochaine fini">Crédit entièrement remboursé</div>`}
+        ${r.prochaine ? (estManuel(c) ? `<div class="credit-prochaine ${jours(r.prochaine.date_echeance) < 0 ? "retard" : ""}">Prochain remboursement : <strong>${dateEch(r.prochaine.date_echeance)}</strong> · ${mad(r.prochaine.mensualite)}${admin ? ` <button class="pilule pilule-petite" type="button" data-echeance="${c.id}:${r.prochaine.n}">Payer / changer la date</button>` : ""}</div>` : "")
+          : `<div class="credit-prochaine fini">Crédit entièrement remboursé</div>`}
         <div class="cat-actions" style="padding:0;border:none">
           <button class="pilule" type="button" data-tableau="${c.id}" aria-expanded="${ouvert}">${icone("i-list")}${ouvert ? "Masquer" : "Voir"} le tableau</button>
           ${admin ? `<button class="pilule" type="button" data-modif-credit="${c.id}">${icone("i-edit")}Modifier</button>
@@ -1839,7 +1848,7 @@ function vueCredits() {
             <td>${e.n}</td><td>${dateEch(e.date_echeance)}</td><td class="montant num">${nf.format(e.mensualite)}</td><td class="montant num">${nf.format(e.capital)}</td>
             <td class="montant num">${nf.format(e.interets)}</td><td class="montant num">${nf.format(e.tva)}</td><td class="montant num">${nf.format(e.assurance)}</td>
             <td class="montant num">${nf.format(e.capital_restant)}</td>
-            <td>${e.statut === "a_venir" ? (e === r.prochaine ? '<span class="badge-attente">Prochaine</span>' : "À venir") : '<span class="badge-payee">Payée</span>'}</td></tr>`).join("")}</tbody>
+            <td>${e.statut === "a_venir" ? (estManuel(c) && admin ? `<button class="pilule pilule-petite" type="button" data-echeance="${c.id}:${e.n}">${e === r.prochaine ? "Prochaine · " : ""}Payer / date</button>` : e === r.prochaine ? '<span class="badge-attente">Prochaine</span>' : "À venir") : '<span class="badge-payee">Payée</span>'}</td></tr>`).join("")}</tbody>
         </table></div>` : ""}
       </section>`;
     }).join("")}
@@ -1870,6 +1879,10 @@ function vueCredits() {
     if (error) return toast(erreur(error));
     toast("Crédit supprimé"); await rafraichir();
   }));
+  $$("[data-echeance]").forEach((b) => b.addEventListener("click", () => {
+    const [cid, n] = b.dataset.echeance.split(":").map(Number);
+    ouvrirEcheance(etat.credits.find((x) => x.id === cid), etat.echeances.find((e) => e.credit_id === cid && e.n === n));
+  }));
   $$("[data-tableau]").forEach((b) => b.addEventListener("click", () => {
     const id = Number(b.dataset.tableau);
     etat.creditOuvert = etat.creditOuvert === id ? null : id;
@@ -1887,18 +1900,86 @@ function ouvrirModifCredit(c) {
     <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="credit-modif-titre">Modifier le crédit</h2><span class="espace-ic"></span></div>
     <div class="feuille-corps pile">
       <label class="champ">Nom du crédit<input name="nom" required value="${esc(c.nom)}"></label>
+      ${champsPreteur(c)}
       <label class="champ">Payé depuis le portefeuille<select name="wallet">${etat.portefeuilles.map((w) => `<option value="${w.id}" ${w.id === c.wallet_id ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>
-      <p class="aide">Le portefeuille choisi sera utilisé pour les prochaines échéances. Les échéances déjà enregistrées ne changent pas.</p>
+      <p class="aide">Le portefeuille et le mode choisis s'appliquent aux prochaines échéances. Les échéances déjà enregistrées ne changent pas. En passant en automatique, les échéances en retard sont enregistrées au prochain passage (chaque matin).</p>
       <p class="msg" role="alert"></p>
     </div>
     <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Annuler</button><button class="btn btn-principal" type="submit">Enregistrer</button></div></form>`;
   $$("[data-fermer]", d).forEach((b) => b.addEventListener("click", () => d.close()));
+  brancherPreteur($("#form-credit-modif", d));
   $("#form-credit-modif", d).addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target;
-    const { error } = await sb.from("credits").update({ nom: f.nom.value.trim(), wallet_id: Number(f.wallet.value) }).eq("id", c.id);
+    const { error } = await sb.from("credits").update({ nom: f.nom.value.trim(), wallet_id: Number(f.wallet.value), ...valeursPreteur(f) }).eq("id", c.id);
     if (error) { $(".msg", f).textContent = erreur(error); return; }
     d.close(); toast("Crédit modifié"); await rafraichir();
+  });
+  d.showModal();
+}
+
+// Champs « Prêteur » et « Remboursement » (ajout et modification d'un crédit)
+function champsPreteur(c = {}) {
+  const type = c.preteur_type || "banque", mode = c.mode_remboursement || "auto";
+  const seg = (nom, val, lib, actuel) => `<label><input type="radio" name="${nom}" value="${val}" ${actuel === val ? "checked" : ""}><span>${lib}</span></label>`;
+  return `<div class="champ"><span>Prêteur</span><div class="segment segment-2" role="radiogroup" aria-label="Prêteur">${seg("preteur", "banque", "Banque", type)}${seg("preteur", "personne", "Personne", type)}</div></div>
+      <label class="champ"><span data-lib-preteur>${type === "personne" ? "Nom de la personne" : "Nom de la banque (facultatif)"}</span><input name="preteur_nom" maxlength="60" value="${esc(c.preteur_nom || "")}" placeholder="${type === "personne" ? "ex. Ahmed" : "ex. CIH Bank"}" ${type === "personne" ? "required" : ""}></label>
+      <div class="champ"><span>Remboursement</span><div class="segment segment-2" role="radiogroup" aria-label="Remboursement">${seg("mode", "auto", "Automatique", mode)}${seg("mode", "manuel", "Manuel", mode)}</div></div>
+      <p class="aide" data-aide-mode>${mode === "manuel" ? AIDE_MODE.manuel : AIDE_MODE.auto}</p>`;
+}
+const AIDE_MODE = {
+  auto: "Automatique : chaque échéance est payée toute seule depuis le portefeuille, à la date prévue (comme un prélèvement de la banque).",
+  manuel: "Manuel : vous choisissez quand rendre l'argent. Rien ne se fait tout seul : l'application rappelle la date, puis vous appuyez sur « Payer ». Chaque date peut être changée.",
+};
+function brancherPreteur(f, auChangement = () => {}) {
+  f.addEventListener("change", (e) => {
+    if (e.target.name === "preteur") {
+      const p = e.target.value === "personne";
+      $("[data-lib-preteur]", f).textContent = p ? "Nom de la personne" : "Nom de la banque (facultatif)";
+      f.preteur_nom.placeholder = p ? "ex. Ahmed" : "ex. CIH Bank";
+      f.preteur_nom.required = p;
+    }
+    if (e.target.name === "mode") $("[data-aide-mode]", f).textContent = AIDE_MODE[e.target.value];
+    if (e.target.name === "preteur" || e.target.name === "mode") auChangement(e.target.name, e.target.value);
+  });
+}
+const valeursPreteur = (f) => ({ preteur_type: f.preteur.value, preteur_nom: f.preteur_nom.value.trim() || null, mode_remboursement: f.mode.value });
+
+// Une échéance (mode manuel) : la marquer payée ou changer sa date (admin)
+function ouvrirEcheance(c, e) {
+  if (!c || !e || !estAdmin() || e.statut !== "a_venir") return;
+  let d = $("#dlg-echeance");
+  if (!d) { d = document.createElement("dialog"); d.id = "dlg-echeance"; d.className = "feuille"; d.setAttribute("aria-labelledby", "ech-titre"); document.body.append(d); }
+  const auj = isoJour(new Date());
+  d.innerHTML = `<form id="form-echeance">
+    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="ech-titre">Échéance ${e.n} / ${c.nb_echeances}</h2><span class="espace-ic"></span></div>
+    <div class="feuille-corps pile">
+      <p><strong>${esc(c.nom)}</strong> · ${esc(libPreteur(c))}<br><span class="num" style="font-size:1.3rem;font-weight:800">${mad(e.mensualite)}</span> à rendre depuis <strong>${esc(nomPf(c.wallet_id))}</strong></p>
+      <h3>Changer la date prévue</h3>
+      <div class="grille2"><label class="champ">Date prévue<input name="date" type="date" value="${e.date_echeance}" required></label>
+        <button class="btn" type="button" data-ech-date style="align-self:end">Enregistrer la date</button></div>
+      <h3>Marquer comme payée</h3>
+      <div class="grille2"><label class="champ">Payée le<input name="payee" type="date" value="${auj}" max="${auj}"></label>
+        <button class="btn btn-principal" type="button" data-ech-payer style="align-self:end">Payée</button></div>
+      <p class="aide">« Payée » ajoute l'opération dans le portefeuille (remboursement de ${mad(e.capital)}${Number(e.interets) + Number(e.tva) + Number(e.assurance) > 0 ? ` + ${mad(Number(e.interets) + Number(e.tva) + Number(e.assurance))} d'intérêts et frais` : ""}).</p>
+      <p class="msg" role="alert"></p>
+    </div></form>`;
+  const f = $("#form-echeance", d), msg = $(".msg", f);
+  $$("[data-fermer]", d).forEach((b) => b.addEventListener("click", () => d.close()));
+  const action = async (b, fn, ok) => {
+    if (!navigator.onLine) { msg.textContent = "Connexion internet nécessaire."; return; }
+    b.disabled = true; msg.textContent = "";
+    const { error } = await fn();
+    b.disabled = false;
+    if (error) { msg.textContent = erreur(error); return; }
+    d.close(); toast(ok); await rafraichir();
+  };
+  $("[data-ech-date]", f).addEventListener("click", (ev) => {
+    if (!f.date.value) { msg.textContent = "Choisissez une date."; return; }
+    action(ev.currentTarget, () => sb.from("credit_echeances").update({ date_echeance: f.date.value }).eq("credit_id", c.id).eq("n", e.n).eq("statut", "a_venir"), "Date modifiée");
+  });
+  $("[data-ech-payer]", f).addEventListener("click", (ev) => {
+    action(ev.currentTarget, () => sb.rpc("mz_payer_echeance", { p_credit: c.id, p_n: e.n, p_date: f.payee.value || null }), "Échéance payée");
   });
   d.showModal();
 }
@@ -1918,20 +1999,21 @@ function ouvrirAjoutCredit() {
     <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="credit-titre">Ajouter un crédit</h2><span class="espace-ic"></span></div>
     <div class="feuille-corps pile">
       <label class="champ">Nom du crédit<input name="nom" required placeholder="ex. Crédit 3 (Hicham)"></label>
+      ${champsPreteur()}
       <div class="grille2">
         <label class="champ">Montant emprunté (DH)<input name="montant" type="number" inputmode="decimal" step="0.01" min="1" required></label>
-        <label class="champ">Durée (mois)<input name="nb" type="number" inputmode="numeric" min="1" max="600" required value="120"></label>
+        <label class="champ"><span data-lib-nb>Durée (mois)</span><input name="nb" type="number" inputmode="numeric" min="1" max="600" required value="120"></label>
         <label class="champ">Taux nominal HT (%/an)<input name="taux" type="number" inputmode="decimal" step="0.001" min="0" required value="4.2"></label>
-        <label class="champ">1re échéance<input name="premiere" type="date" required value="${prochain26}"></label>
-        <label class="champ">TVA sur intérêts (%)<input name="tva" type="number" inputmode="decimal" step="0.01" min="0" value="10"></label>
-        <label class="champ">Assurance (% du capital restant / mois)<input name="assur" type="number" inputmode="decimal" step="0.0001" min="0" value="0.0275"></label>
+        <label class="champ"><span data-lib-premiere>1re échéance</span><input name="premiere" type="date" required value="${prochain26}"></label>
+        <label class="champ" data-frais-banque>TVA sur intérêts (%)<input name="tva" type="number" inputmode="decimal" step="0.01" min="0" value="10"></label>
+        <label class="champ" data-frais-banque>Assurance (% du capital restant / mois)<input name="assur" type="number" inputmode="decimal" step="0.0001" min="0" value="0.0275"></label>
       </div>
       <label class="champ">Mensualité TTC (DH) — laisser vide pour la calculer<input name="mensualite" type="number" inputmode="decimal" step="0.01" min="0" placeholder="calculée automatiquement"></label>
       <p class="aide" id="credit-apercu"></p>
       <label class="champ">Payé depuis le portefeuille<select name="wallet" required>${etat.portefeuilles.filter((w) => w.is_active).map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label>
       <label style="display:flex;gap:.6rem;align-items:center;font-weight:600"><input type="checkbox" name="entree" checked style="width:22px;min-height:22px">Ajouter l'argent du crédit comme entrée dans ce portefeuille</label>
-      <label class="champ" id="champ-deblocage">Date où la banque a versé l'argent<input name="deblocage" type="date"></label>
-      <p class="aide">Chaque mois : entrée « Versement mensuel pour le crédit », puis paiement de la banque (capital + intérêts, TVA et assurance). Les échéances déjà passées sont enregistrées tout de suite.</p>
+      <label class="champ" id="champ-deblocage"><span data-lib-deblocage>Date où la banque a versé l'argent</span><input name="deblocage" type="date"></label>
+      <p class="aide">À chaque échéance : entrée « Versement mensuel pour le crédit », puis remboursement du prêteur (capital, et intérêts ou frais s'il y en a). En automatique, les échéances déjà passées sont enregistrées tout de suite.</p>
       <p class="msg" role="alert"></p>
     </div>
     <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Annuler</button><button class="btn btn-principal" type="submit">Créer le crédit</button></div></form>`;
@@ -1945,6 +2027,20 @@ function ouvrirAjoutCredit() {
     $("#champ-deblocage", d).hidden = !f.entree.checked;
   };
   f.addEventListener("input", (e) => { if (e.target.name === "deblocage") f.deblocage.dataset.touche = "1"; apercu(); });
+  const majPreteur = () => {
+    const pers = f.preteur.value === "personne", man = f.mode.value === "manuel";
+    $$("[data-frais-banque]", f).forEach((x) => (x.hidden = pers));
+    if (pers) { f.tva.value = 0; f.assur.value = 0; } else if (Number(f.tva.value) === 0 && Number(f.assur.value) === 0) { f.tva.value = 10; f.assur.value = 0.0275; }
+    $("[data-lib-nb]", f).textContent = man ? "Nombre de remboursements" : "Durée (mois)";
+    $("[data-lib-premiere]", f).textContent = man ? "1er remboursement prévu" : "1re échéance";
+    $("[data-lib-deblocage]", f).textContent = pers ? "Date où la personne a prêté l'argent" : "Date où la banque a versé l'argent";
+    apercu();
+  };
+  brancherPreteur(f, (nom, val) => {
+    if (nom === "preteur" && val === "personne") { f.taux.value = 0; if (f.mode.value === "auto") { f.querySelector("[name=mode][value=manuel]").checked = true; $("[data-aide-mode]", f).textContent = AIDE_MODE.manuel; } if (f.nb.value === "120") f.nb.value = 1; }
+    if (nom === "preteur" && val === "banque") { if (Number(f.taux.value) === 0) f.taux.value = 4.2; }
+    majPreteur();
+  });
   apercu();
   $$("[data-fermer]", d).forEach((b) => b.addEventListener("click", () => d.close()));
   f.addEventListener("submit", async (e) => {
@@ -1957,6 +2053,7 @@ function ouvrirAjoutCredit() {
       p_wallet: Number(f.wallet.value), p_mensualite: f.mensualite.value ? num("mensualite") : null,
       p_tva_pct: num("tva") || 0, p_assurance_pct: num("assur") || 0,
       p_date_deblocage: f.entree.checked && f.deblocage.value ? f.deblocage.value : null, p_ajouter_entree: f.entree.checked,
+      p_preteur_type: f.preteur.value, p_preteur_nom: f.preteur_nom.value.trim() || null, p_mode: f.mode.value,
     });
     btn.disabled = false; btn.textContent = "Créer le crédit";
     if (error) { msg.textContent = erreur(error); return; }
