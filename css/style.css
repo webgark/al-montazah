@@ -251,15 +251,18 @@ dialog{color:var(--texte)}
 .calc .calc-egal{background:var(--primaire);border-color:var(--primaire);color:#fff}
 .calc button:focus-visible{outline:2px solid var(--primaire);outline-offset:2px}
 
-/* Période choisie (Du … Au) */
-.periode{padding:.75rem}
-.periode-champs{display:flex;gap:.5rem;align-items:end}
-.periode-champs .champ{flex:1;min-width:0}
-.periode-champs .btn{flex:none;min-height:46px;width:46px;padding:0;justify-content:center}
-.periode-champs input{padding-left:.6rem;padding-right:.4rem}
-.periode .puces{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:.1rem}
-.periode .puces::-webkit-scrollbar{display:none}
-.periode .puce{flex:none;min-height:36px;font-size:.82rem}
+/* Période choisie (Du … Au) : barre fine sur une ligne */
+.periode{display:flex;align-items:center;gap:.35rem;padding:.25rem .3rem .25rem .7rem;border:1px solid var(--ligne);border-radius:999px;background:var(--surface);font-size:.8rem;min-height:40px}
+.periode.active{border-color:var(--primaire);background:var(--primaire-f)}
+.periode label{display:flex;align-items:center;gap:.25rem;min-width:0;flex:1;color:var(--doux);font-weight:600}
+.periode label span{flex:none}
+.periode input[type=date]{flex:1;min-width:0;min-height:30px;padding:0 .2rem;border:none;background:transparent;box-shadow:none!important;font:inherit;font-size:.8rem;font-weight:700;color:var(--texte)}
+.periode input[type=date]::-webkit-calendar-picker-indicator{margin:0;padding:0;width:14px;opacity:.6}
+.periode .periode-rac{flex:none;position:relative;width:30px;height:30px;justify-content:center;border-radius:50%;background:var(--surface-2);color:var(--primaire)}
+.periode .periode-rac .ic{transform:rotate(90deg);width:16px;height:16px}
+.periode .periode-rac select{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;min-height:0}
+.periode-x{flex:none;display:grid;place-items:center;width:30px;height:30px;border:none;border-radius:50%;background:transparent;color:var(--doux);cursor:pointer}
+.periode-x .ic{width:16px;height:16px}
 .periode-titre{min-width:0!important;text-transform:none!important}
 
 .grille-cats{display:grid;grid-template-columns:repeat(4,1fr);gap:.5rem}
