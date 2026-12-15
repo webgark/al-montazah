@@ -1848,7 +1848,7 @@ function vueCredits() {
             <td>${e.n}</td><td>${dateEch(e.date_echeance)}</td><td class="montant num">${nf.format(e.mensualite)}</td><td class="montant num">${nf.format(e.capital)}</td>
             <td class="montant num">${nf.format(e.interets)}</td><td class="montant num">${nf.format(e.tva)}</td><td class="montant num">${nf.format(e.assurance)}</td>
             <td class="montant num">${nf.format(e.capital_restant)}</td>
-            <td>${e.statut === "a_venir" ? (estManuel(c) && admin ? `<button class="pilule pilule-petite" type="button" data-echeance="${c.id}:${e.n}">${e === r.prochaine ? "Prochaine · " : ""}Payer / date</button>` : e === r.prochaine ? '<span class="badge-attente">Prochaine</span>' : "À venir") : '<span class="badge-payee">Payée</span>'}</td></tr>`).join("")}</tbody>
+            <td>${e.statut === "a_venir" ? (estManuel(c) && admin && e === r.prochaine ? `<button class="pilule pilule-petite" type="button" data-echeance="${c.id}:${e.n}">Prochaine · Payer / date</button>` : e === r.prochaine ? '<span class="badge-attente">Prochaine</span>' : "À venir") : '<span class="badge-payee">Payée</span>'}</td></tr>`).join("")}</tbody>
         </table></div>` : ""}
       </section>`;
     }).join("")}
@@ -1976,7 +1976,7 @@ function ouvrirEcheance(c, e) {
   };
   $("[data-ech-date]", f).addEventListener("click", (ev) => {
     if (!f.date.value) { msg.textContent = "Choisissez une date."; return; }
-    action(ev.currentTarget, () => sb.from("credit_echeances").update({ date_echeance: f.date.value }).eq("credit_id", c.id).eq("n", e.n).eq("statut", "a_venir"), "Date modifiée");
+    action(ev.currentTarget, () => sb.rpc("mz_changer_date_echeance", { p_credit: c.id, p_n: e.n, p_date: f.date.value }), "Date modifiée");
   });
   $("[data-ech-payer]", f).addEventListener("click", (ev) => {
     action(ev.currentTarget, () => sb.rpc("mz_payer_echeance", { p_credit: c.id, p_n: e.n, p_date: f.payee.value || null }), "Échéance payée");
