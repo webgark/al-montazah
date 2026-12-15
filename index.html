@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+Arabic:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=202612150002">
+  <link rel="stylesheet" href="css/style.css?v=202612151829">
 </head>
 <body>
   <!-- ============ Connexion ============ -->
@@ -82,11 +82,30 @@
           <label><input type="radio" name="kind" value="retrait"><span>Retrait</span></label>
         </div>
 
-        <label class="montant-saisie">
-          <span class="sr">Montant</span>
-          <input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="0,00" required>
-          <span class="devise">MAD</span>
-        </label>
+        <div class="montant-zone">
+          <div class="montant-saisie">
+            <label for="op-montant" class="sr">Montant (calcul possible : 1200+350*2)</label>
+            <input id="op-montant" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" required>
+            <span class="devise">MAD</span>
+            <button class="btn-icone btn-calc" type="button" id="btn-calc" aria-label="Calculatrice" aria-expanded="false" aria-controls="calc" title="Calculatrice"><svg class="ic" aria-hidden="true"><use href="#i-calc"/></svg></button>
+          </div>
+          <p class="calc-apercu num" id="calc-apercu" aria-live="polite"></p>
+          <div class="calc" id="calc" hidden role="group" aria-label="Calculatrice">
+            <button type="button" data-calc="C" class="calc-fn" aria-label="Tout effacer">C</button>
+            <button type="button" data-calc="(" class="calc-fn">(</button>
+            <button type="button" data-calc=")" class="calc-fn">)</button>
+            <button type="button" data-calc="/" class="calc-op" aria-label="Diviser">÷</button>
+            <button type="button" data-calc="7">7</button><button type="button" data-calc="8">8</button><button type="button" data-calc="9">9</button>
+            <button type="button" data-calc="*" class="calc-op" aria-label="Multiplier">×</button>
+            <button type="button" data-calc="4">4</button><button type="button" data-calc="5">5</button><button type="button" data-calc="6">6</button>
+            <button type="button" data-calc="-" class="calc-op" aria-label="Moins">−</button>
+            <button type="button" data-calc="1">1</button><button type="button" data-calc="2">2</button><button type="button" data-calc="3">3</button>
+            <button type="button" data-calc="+" class="calc-op" aria-label="Plus">+</button>
+            <button type="button" data-calc=",">,</button><button type="button" data-calc="0">0</button>
+            <button type="button" data-calc="⌫" class="calc-fn" aria-label="Effacer le dernier caractère">⌫</button>
+            <button type="button" data-calc="=" class="calc-egal" aria-label="Calculer">=</button>
+          </div>
+        </div>
 
         <div class="grille2">
           <label class="champ"><span id="lib-pf">Portefeuille</span><select name="wallet_id" required></select></label>
@@ -166,6 +185,8 @@
       <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/></symbol>
       <symbol id="i-oeil" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
       <symbol id="i-oeil-barre" viewBox="0 0 24 24"><path d="M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.2 3.2M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></symbol>
+      <symbol id="i-calc" viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M8 6.5h8v3H8zM8.5 13h.01M12 13h.01M15.5 13h.01M8.5 17h.01M12 17h.01M15.5 17h.01"/></symbol>
+      <symbol id="i-copie" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
       <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
       <!-- catégories -->
       <symbol id="c-construction" viewBox="0 0 24 24"><path d="M2 20h20M4 20V9l8-5 8 5v11"/><path d="M9 20v-6h6v6M8 10h.01M16 10h.01"/></symbol>
@@ -206,6 +227,6 @@
     </defs>
   </svg>
 
-  <script type="module" src="js/app.js?v=202612150002"></script>
+  <script type="module" src="js/app.js?v=202612151829"></script>
 </body>
 </html>

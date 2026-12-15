@@ -235,6 +235,32 @@ dialog{color:var(--texte)}
 .montant-saisie input{border:none;box-shadow:none!important;text-align:center;font-size:2.4rem;font-weight:800;color:var(--encre-txt,var(--encre));width:9ch;padding:0;min-height:56px;background:transparent}
 .montant-saisie input::placeholder{color:#c3ccc7}
 .montant-saisie .devise{font-weight:800;color:var(--doux)}
+.montant-saisie{align-items:center}
+.montant-saisie input{flex:1;min-width:0;max-width:12ch}
+.montant-saisie input.long{font-size:1.6rem}
+.btn-calc{background:var(--surface-2);color:var(--primaire);flex:none}
+.btn-calc[aria-expanded="true"]{background:var(--primaire);color:#fff}
+.calc-apercu{text-align:center;font-weight:700;color:var(--primaire);min-height:1.2em;font-size:.95rem;margin-top:-.2rem}
+.calc-apercu.erreur{color:var(--doux);font-weight:600}
+.calc{display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem;margin-top:.5rem}
+.calc[hidden]{display:none}
+.calc button{min-height:48px;border:1px solid var(--ligne);border-radius:12px;background:var(--surface);color:var(--texte);font:inherit;font-size:1.2rem;font-weight:700;cursor:pointer;touch-action:manipulation}
+.calc button:active{transform:scale(.96)}
+.calc .calc-op,.calc .calc-fn{background:var(--surface-2)}
+.calc .calc-op{color:var(--primaire)}
+.calc .calc-egal{background:var(--primaire);border-color:var(--primaire);color:#fff}
+.calc button:focus-visible{outline:2px solid var(--primaire);outline-offset:2px}
+
+/* Période choisie (Du … Au) */
+.periode{padding:.75rem}
+.periode-champs{display:flex;gap:.5rem;align-items:end}
+.periode-champs .champ{flex:1;min-width:0}
+.periode-champs .btn{flex:none;min-height:46px;width:46px;padding:0;justify-content:center}
+.periode-champs input{padding-left:.6rem;padding-right:.4rem}
+.periode .puces{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:.1rem}
+.periode .puces::-webkit-scrollbar{display:none}
+.periode .puce{flex:none;min-height:36px;font-size:.82rem}
+.periode-titre{min-width:0!important;text-transform:none!important}
 
 .grille-cats{display:grid;grid-template-columns:repeat(4,1fr);gap:.5rem}
 .cat-choix{overflow-wrap:anywhere;hyphens:auto;display:flex;flex-direction:column;align-items:center;gap:.3rem;padding:.55rem .2rem;border:1.5px solid transparent;border-radius:14px;background:var(--surface-2);cursor:pointer;font-size:.72rem;font-weight:700;text-align:center;line-height:1.2;min-height:84px;color:var(--texte)}
