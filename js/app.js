@@ -130,7 +130,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612151829"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612151847"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 // Dupliquer = créer une nouvelle opération : il faut pouvoir saisir (admin ou membre avec portefeuille)
@@ -749,19 +749,18 @@ const RACCOURCIS_PERIODE = {
   j30: ["30 derniers jours", () => { const n = new Date(), d = new Date(n); d.setDate(d.getDate() - 29); return [d, n]; }],
   annee: ["Cette année", () => { const n = new Date(); return [new Date(n.getFullYear(), 0, 1), new Date(n.getFullYear(), 11, 31)]; }],
 };
+// Barre fine sur une seule ligne : Du [date] au [date] [raccourcis ▾] [×]
 function barrePeriode() {
   const { du, au } = etat.periode;
-  return `<section class="carte periode" aria-label="Choisir une période">
-    <div class="periode-champs">
-      <label class="champ">Du<input type="date" data-periode="du" value="${esc(du)}" ${au ? `max="${esc(au)}"` : ""}></label>
-      <label class="champ">Au<input type="date" data-periode="au" value="${esc(au)}" ${du ? `min="${esc(du)}"` : ""}></label>
-      ${periodeActive() ? `<button class="btn btn-petit" type="button" data-periode-effacer aria-label="Effacer la période" title="Effacer la période">${icone("i-x")}</button>` : ""}
-    </div>
-    <div class="puces">${Object.entries(RACCOURCIS_PERIODE).map(([k, [lib, f]]) => {
-      const [a, b] = f().map(isoJour);
-      return `<button type="button" class="puce" data-periode-rac="${k}" aria-pressed="${a === du && b === au}">${lib}</button>`;
-    }).join("")}</div>
-  </section>`;
+  const choisi = Object.entries(RACCOURCIS_PERIODE).find(([, [, f]]) => { const [a, b] = f().map(isoJour); return a === du && b === au; })?.[0] || "";
+  return `<div class="periode${periodeActive() ? " active" : ""}" role="group" aria-label="Choisir une période">
+    <label><span>Du</span><input type="date" data-periode="du" value="${esc(du)}" ${au ? `max="${esc(au)}"` : ""} aria-label="Du"></label>
+    <label><span>au</span><input type="date" data-periode="au" value="${esc(au)}" ${du ? `min="${esc(du)}"` : ""} aria-label="Au"></label>
+    <label class="periode-rac" title="Périodes rapides">${icone("i-chev")}<select data-periode-rac aria-label="Périodes rapides">
+      <option value="">Périodes…</option>${Object.entries(RACCOURCIS_PERIODE).map(([k, [lib]]) => `<option value="${k}" ${k === choisi ? "selected" : ""}>${lib}</option>`).join("")}
+    </select></label>
+    ${periodeActive() ? `<button class="periode-x" type="button" data-periode-effacer aria-label="Effacer la période" title="Effacer la période">${icone("i-x")}</button>` : ""}
+  </div>`;
 }
 function brancherPeriode(rendre) {
   $$("[data-periode]").forEach((i) => i.addEventListener("change", () => {
@@ -771,11 +770,13 @@ function brancherPeriode(rendre) {
     etat.accueilLimite = 40; rendre();
   }));
   $("[data-periode-effacer]")?.addEventListener("click", () => { etat.periode = { du: "", au: "" }; etat.accueilLimite = 40; rendre(); });
-  $$("[data-periode-rac]").forEach((b) => b.addEventListener("click", () => {
-    const [a, z] = RACCOURCIS_PERIODE[b.dataset.periodeRac][1]().map(isoJour);
-    etat.periode = etat.periode.du === a && etat.periode.au === z ? { du: "", au: "" } : { du: a, au: z };
+  $("[data-periode-rac]")?.addEventListener("change", (e) => {
+    const r = RACCOURCIS_PERIODE[e.target.value];
+    if (!r) return;
+    const [a, z] = r[1]().map(isoJour);
+    etat.periode = { du: a, au: z };
     etat.accueilLimite = 40; vibrer(8); rendre();
-  }));
+  });
 }
 
 function brancherOps(racine = $("#vue")) {
