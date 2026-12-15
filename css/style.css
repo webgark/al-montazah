@@ -553,3 +553,33 @@ tr[data-wallet] select[name=proprietaire]{min-width:8rem}
 .sauv-txt strong{font-weight:600}
 .sauv-txt strong::first-letter{text-transform:uppercase}
 .sauv-ligne .pilule{min-height:44px}
+
+/* ============ Tableau de bord ============ */
+.bord-budget .carte-tete{margin-bottom:.4rem}
+.bord-reste{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem}
+.bord-reste span{color:var(--doux);font-weight:600;font-size:.9rem}
+.bord-reste strong{font-size:1.6rem;font-weight:800}
+.bord-reste small{font-size:.85rem;color:var(--doux);font-weight:700}
+.bord-piste{height:12px;margin-top:.6rem}
+.bord-ligne{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap;margin-top:.5rem;font-size:.82rem;color:var(--doux)}
+.bord-ligne strong{color:var(--texte)}
+.bord-sans{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.bord-barres{display:flex;flex-direction:column;gap:.85rem}
+.bord-barre{cursor:pointer}
+.bord-barre .haut{display:flex;align-items:center;gap:.55rem;font-weight:700;font-size:.92rem}
+.bord-barre .nom{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bord-barre .pc{min-width:3.2rem;text-align:right;color:var(--doux);font-size:.8rem}
+.bord-barre .piste{height:10px}
+.bord-barre:focus-visible{outline:2px solid var(--primaire);outline-offset:4px;border-radius:6px}
+
+/* ============ Recherche rapide ============ */
+.recherche-form{gap:.5rem}
+.recherche-barre{display:flex;gap:.5rem;align-items:center}
+.recherche-champ{flex:1;display:flex;align-items:center;gap:.5rem;padding:0 .8rem;border-radius:12px;background:var(--surface);border:1px solid var(--ligne);color:var(--doux)}
+.recherche-champ:focus-within{border-color:var(--primaire);box-shadow:0 0 0 3px var(--primaire-f)}
+.recherche-champ input{flex:1;border:none;background:transparent;min-height:46px;box-shadow:none!important;padding:0;font-size:1rem}
+.recherche-barre .btn{min-height:46px}
+.recherche-barre .btn.actif{border-color:var(--primaire);color:var(--primaire);background:var(--primaire-f)}
+.recherche-aide{padding:0 .2rem}
+.recherche-aide button{border:none;background:none;padding:0;color:var(--primaire);font:inherit;font-weight:600;cursor:pointer}
+.filtres>*{min-width:0}.filtres select,.filtres input[type=date]{width:100%;min-width:0}
