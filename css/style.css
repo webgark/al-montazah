@@ -583,3 +583,23 @@ tr[data-wallet] select[name=proprietaire]{min-width:8rem}
 .recherche-aide{padding:0 .2rem}
 .recherche-aide button{border:none;background:none;padding:0;color:var(--primaire);font:inherit;font-weight:600;cursor:pointer}
 .filtres>*{min-width:0}.filtres select,.filtres input[type=date]{width:100%;min-width:0}
+
+/* ---- Crédits : prêteur et mode de remboursement ---- */
+.segment-2{grid-template-columns:repeat(2,1fr)}
+.credit-badges{display:flex;flex-wrap:wrap;gap:.35rem;margin:.15rem 0 .3rem}
+.badge-preteur,.badge-mode{display:inline-flex;align-items:center;gap:.3rem;padding:.12rem .55rem;border-radius:999px;font-weight:700;font-size:.74rem;background:#f1ebff;color:#5b21b6}
+.badge-preteur .ic{width:14px;height:14px}
+.badge-preteur.personne{background:#e0f2fe;color:#075985}
+.badge-mode{background:var(--primaire-f);color:var(--primaire)}
+.badge-mode.manuel{background:#fff4d6;color:#7a4b00}
+.credit-prochaine{flex-wrap:wrap}
+.credit-prochaine.retard{background:#fde8e8;color:#9b1c1c}
+.pilule-petite{min-height:34px;padding:.25rem .7rem;font-size:.8rem}
+.ech-droite{display:flex;flex-direction:column;align-items:flex-end;gap:.3rem}
+.liste-echeances li.ech-retard{border-color:#f0c9c9;background:#fff7f7}
+.txt-retard{color:var(--depense);font-weight:700}
+:root[data-theme="sombre"] .badge-preteur{background:color-mix(in srgb,#7c3aed 28%,var(--surface));color:#ddd6fe}
+:root[data-theme="sombre"] .badge-preteur.personne{background:color-mix(in srgb,#0ea5e9 25%,var(--surface));color:#bae6fd}
+:root[data-theme="sombre"] .badge-mode.manuel{background:color-mix(in srgb,#f59e0b 25%,var(--surface));color:#fde68a}
+:root[data-theme="sombre"] .credit-prochaine.retard,:root[data-theme="sombre"] .liste-echeances li.ech-retard{background:color-mix(in srgb,var(--depense) 18%,var(--surface));color:inherit}
+@media (prefers-color-scheme:dark){:root:not([data-theme="clair"]) .badge-preteur{background:color-mix(in srgb,#7c3aed 28%,var(--surface));color:#ddd6fe} :root:not([data-theme="clair"]) .badge-preteur.personne{background:color-mix(in srgb,#0ea5e9 25%,var(--surface));color:#bae6fd} :root:not([data-theme="clair"]) .badge-mode.manuel{background:color-mix(in srgb,#f59e0b 25%,var(--surface));color:#fde68a} :root:not([data-theme="clair"]) .credit-prochaine.retard,:root:not([data-theme="clair"]) .liste-echeances li.ech-retard{background:color-mix(in srgb,var(--depense) 18%,var(--surface));color:inherit}}
