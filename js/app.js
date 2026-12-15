@@ -18,6 +18,7 @@ const etat = {
   photos: new Map(),            // transaction_id -> [{id, path}]
   accueilPf: "", accueilLimite: 40,
   statsPf: "", statsMois: debutMois(new Date()),
+  periode: { du: "", au: "" },   // période choisie (Du … Au), partagée par Accueil et Statistiques
   filtres: filtresVides(), rechercheLimite: 60,
 };
 const TYPES = { depense: "Dépense", entree: "Entrée", transfert: "Transfert", retrait: "Retrait" };
@@ -129,9 +130,11 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612150002"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612151829"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
+// Dupliquer = créer une nouvelle opération : il faut pouvoir saisir (admin ou membre avec portefeuille)
+const peutDupliquer = (op) => (estAdmin() || !!monPf()) && !(op.credit_id && !estAdmin());
 const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
 // ============ Projets ============
 const projetCourant = () => {
@@ -718,6 +721,63 @@ function groupesParJour(ops, wid) {
   }).join("");
 }
 
+// ============ Période choisie (Du … Au) ============
+const fDateCourteP = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+const periodeActive = () => !!(etat.periode.du || etat.periode.au);
+// [début inclus, fin exclue] ; null = pas de borne
+function bornesPeriodeChoisie() {
+  const { du, au } = etat.periode;
+  const debut = du ? new Date(`${du}T00:00`) : null;
+  let fin = null;
+  if (au) { fin = new Date(`${au}T00:00`); fin.setDate(fin.getDate() + 1); }
+  return [debut, fin];
+}
+function dansPeriode(o) {
+  const [debut, fin] = bornesPeriodeChoisie(), d = new Date(o.occurred_at);
+  return (!debut || d >= debut) && (!fin || d < fin);
+}
+function libellePeriode() {
+  const { du, au } = etat.periode, f = (x) => fDateCourteP.format(new Date(`${x}T12:00`));
+  if (du && au) return du === au ? `Le ${f(du)}` : `Du ${f(du)} au ${f(au)}`;
+  if (du) return `Depuis le ${f(du)}`;
+  if (au) return `Jusqu'au ${f(au)}`;
+  return "";
+}
+const RACCOURCIS_PERIODE = {
+  mois: ["Ce mois", () => { const n = new Date(); return [new Date(n.getFullYear(), n.getMonth(), 1), new Date(n.getFullYear(), n.getMonth() + 1, 0)]; }],
+  moisPrec: ["Mois dernier", () => { const n = new Date(); return [new Date(n.getFullYear(), n.getMonth() - 1, 1), new Date(n.getFullYear(), n.getMonth(), 0)]; }],
+  j30: ["30 derniers jours", () => { const n = new Date(), d = new Date(n); d.setDate(d.getDate() - 29); return [d, n]; }],
+  annee: ["Cette année", () => { const n = new Date(); return [new Date(n.getFullYear(), 0, 1), new Date(n.getFullYear(), 11, 31)]; }],
+};
+function barrePeriode() {
+  const { du, au } = etat.periode;
+  return `<section class="carte periode" aria-label="Choisir une période">
+    <div class="periode-champs">
+      <label class="champ">Du<input type="date" data-periode="du" value="${esc(du)}" ${au ? `max="${esc(au)}"` : ""}></label>
+      <label class="champ">Au<input type="date" data-periode="au" value="${esc(au)}" ${du ? `min="${esc(du)}"` : ""}></label>
+      ${periodeActive() ? `<button class="btn btn-petit" type="button" data-periode-effacer aria-label="Effacer la période" title="Effacer la période">${icone("i-x")}</button>` : ""}
+    </div>
+    <div class="puces">${Object.entries(RACCOURCIS_PERIODE).map(([k, [lib, f]]) => {
+      const [a, b] = f().map(isoJour);
+      return `<button type="button" class="puce" data-periode-rac="${k}" aria-pressed="${a === du && b === au}">${lib}</button>`;
+    }).join("")}</div>
+  </section>`;
+}
+function brancherPeriode(rendre) {
+  $$("[data-periode]").forEach((i) => i.addEventListener("change", () => {
+    etat.periode[i.dataset.periode] = i.value;
+    const p = etat.periode;
+    if (p.du && p.au && p.du > p.au) [p.du, p.au] = [p.au, p.du];
+    etat.accueilLimite = 40; rendre();
+  }));
+  $("[data-periode-effacer]")?.addEventListener("click", () => { etat.periode = { du: "", au: "" }; etat.accueilLimite = 40; rendre(); });
+  $$("[data-periode-rac]").forEach((b) => b.addEventListener("click", () => {
+    const [a, z] = RACCOURCIS_PERIODE[b.dataset.periodeRac][1]().map(isoJour);
+    etat.periode = etat.periode.du === a && etat.periode.au === z ? { du: "", au: "" } : { du: a, au: z };
+    etat.accueilLimite = 40; vibrer(8); rendre();
+  }));
+}
+
 function brancherOps(racine = $("#vue")) {
   $$("[data-op]", racine).forEach((b) => b.addEventListener("click", () => ouvrirDetail(/^\d+$/.test(b.dataset.op) ? Number(b.dataset.op) : b.dataset.op)));
 }
@@ -725,25 +785,31 @@ function brancherOps(racine = $("#vue")) {
 // ============ Vue : Accueil ============
 function vueAccueil() {
   const wid = etat.accueilPf ? Number(etat.accueilPf) : 0;
-  const ops = etat.operations.filter((o) => concerne(o, wid));
+  const tousOps = etat.operations.filter((o) => concerne(o, wid));
+  const periode = periodeActive();
+  const ops = periode ? tousOps.filter(dansPeriode) : tousOps;
   const maintenant = new Date(), auj = debutJour(maintenant);
   const hier = new Date(auj); hier.setDate(hier.getDate() - 1);
   const semaine = new Date(auj); semaine.setDate(semaine.getDate() - ((semaine.getDay() + 6) % 7));
   const mois = debutMois(maintenant);
-  const sortiesDepuis = (de, a = null) => ops.filter((o) => estSortie(o) && (!wid || o.wallet_id === wid))
+  const sortiesDepuis = (de, a = null) => tousOps.filter((o) => estSortie(o) && (!wid || o.wallet_id === wid))
     .filter((o) => { const d = new Date(o.occurred_at); return d >= de && (!a || d < a); })
     .reduce((s, o) => s + Number(o.amount), 0);
   const solde = wid ? Number(etat.soldes.find((s) => s.id === wid)?.balance || 0) : totalVisible();
-  const entreesMois = ops.filter((o) => new Date(o.occurred_at) >= mois).reduce((s, o) => s + (wid ? Math.max(0, signe(o, wid)) : o.kind === "entree" ? Number(o.amount) : 0), 0);
+  // Totaux affichés : la période choisie, sinon le mois en cours
+  const opsResume = periode ? ops : tousOps.filter((o) => new Date(o.occurred_at) >= mois);
+  const entreesResume = opsResume.reduce((s, o) => s + (wid ? Math.max(0, signe(o, wid)) : o.kind === "entree" ? Number(o.amount) : 0), 0);
+  const sortiesResume = opsResume.filter((o) => estSortie(o) && (!wid || o.wallet_id === wid)).reduce((s, o) => s + Number(o.amount), 0);
 
   const parCat = {};
-  ops.filter((o) => o.kind === "depense" && new Date(o.occurred_at) >= mois && (!wid || o.wallet_id === wid))
+  opsResume.filter((o) => o.kind === "depense" && (!wid || o.wallet_id === wid))
     .forEach((o) => (parCat[o.main_category] = (parCat[o.main_category] || 0) + Number(o.amount)));
   const top = Object.entries(parCat).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const maxTop = top[0]?.[1] || 1;
 
   $("#vue").innerHTML = `
     ${pillulesPf(etat.accueilPf, "data-accpf")}
+    ${barrePeriode()}
     <div class="accueil-grille">
       <div class="pile">
         <div class="tuiles" aria-label="Dépenses récentes">
@@ -754,23 +820,25 @@ function vueAccueil() {
         <div class="carte solde-principal">
           <div class="lib">${wid ? `Solde · ${esc(nomPf(wid))}` : "Solde total"}</div>
           <div class="val num">${nf.format(solde)}<small>${DEVISE}</small></div>
-          <div class="det"><span>Ce mois : <strong class="pos num">+${court(entreesMois)}</strong></span><span><strong class="neg num">−${court(sortiesDepuis(mois))}</strong></span></div>
+          <div class="det"><span>${periode ? esc(libellePeriode()) : "Ce mois"} : <strong class="pos num">+${court(entreesResume)}</strong></span><span><strong class="neg num">−${court(sortiesResume)}</strong></span></div>
+          ${periode ? `<div class="det"><span>${ops.length} opération${ops.length > 1 ? "s" : ""}</span><span>Net : <strong class="num">${entreesResume - sortiesResume < 0 ? "−" : "+"}${court(Math.abs(entreesResume - sortiesResume))}</strong></span></div>` : ""}
         </div>
-        <div class="pile">${groupesParJour(ops.slice(0, etat.accueilLimite), wid)}</div>
+        <div class="pile">${periode && !ops.length ? `<div class="carte vide">${icone("i-list")}Aucune opération sur cette période.</div>` : groupesParJour(ops.slice(0, etat.accueilLimite), wid)}</div>
         ${ops.length > etat.accueilLimite ? `<button class="btn" type="button" id="plus-ops">Afficher plus (${ops.length - etat.accueilLimite} restantes)</button>` : ""}
       </div>
       <aside>
         <section class="carte">
-          <div class="carte-tete"><h2>Ce mois-ci</h2><a href="#/stats">Détails</a></div>
+          <div class="carte-tete"><h2>${periode ? "Sur la période" : "Ce mois-ci"}</h2><a href="#/stats">Détails</a></div>
           ${top.length ? top.map(([k, v]) => `
-            <div class="cat-ligne" role="button" tabindex="0" style="cursor:pointer" data-voir-main="${esc(k)}" title="Voir les opérations">${pastille(styleMain(k), true)}<div class="corps"><div class="haut"><span>${esc(k)}</span><span class="num">${court(v)}</span></div>
+            <div class="cat-ligne" role="button" tabindex="0" style="cursor:pointer" data-voir-main="${esc(k)}" ${periode ? `data-du="${esc(etat.periode.du)}" data-au="${esc(etat.periode.au)}"` : ""} title="Voir les opérations">${pastille(styleMain(k), true)}<div class="corps"><div class="haut"><span>${esc(k)}</span><span class="num">${court(v)}</span></div>
             <div class="piste"><div class="rempli" style="width:${(v / maxTop) * 100}%;background:${styleMain(k)[1]}"></div></div></div></div>`).join("")
-            : '<p class="aide">Aucune dépense ce mois-ci.</p>'}
+            : `<p class="aide">${periode ? "Aucune dépense sur cette période." : "Aucune dépense ce mois-ci."}</p>`}
         </section>
       </aside>
     </div>`;
   $$("[data-accpf]").forEach((b) => b.addEventListener("click", () => { etat.accueilPf = b.dataset.accpf; etat.accueilLimite = 40; vueAccueil(); }));
   $("#plus-ops")?.addEventListener("click", () => { etat.accueilLimite += 60; vueAccueil(); });
+  brancherPeriode(vueAccueil);
   brancherOps();
 }
 
@@ -779,9 +847,14 @@ function vueStats() {
   const wid = etat.statsPf ? Number(etat.statsPf) : 0;
   const m0 = etat.statsMois, m1 = new Date(m0.getFullYear(), m0.getMonth() + 1, 1), mPrec = new Date(m0.getFullYear(), m0.getMonth() - 1, 1);
   const deps = etat.operations.filter((o) => o.kind === "depense" && (!wid || o.wallet_id === wid));
-  const dans = (o, a, b) => { const d = new Date(o.occurred_at); return d >= a && d < b; };
+  const dans = (o, a, b) => { const d = new Date(o.occurred_at); return (!a || d >= a) && (!b || d < b); };
   const somme = (liste) => liste.reduce((s, o) => s + Number(o.amount), 0);
-  const duMois = deps.filter((o) => dans(o, m0, m1)), prec = deps.filter((o) => dans(o, mPrec, m0));
+  // Période analysée : la période choisie (Du … Au) sinon le mois affiché ; comparée à la période précédente de même durée
+  const periode = periodeActive();
+  const [pDebut, pFin] = periode ? bornesPeriodeChoisie() : [m0, m1];
+  const precDebut = periode ? (pDebut && pFin ? new Date(pDebut - (pFin - pDebut)) : null) : mPrec;
+  const nomP = periode ? "la période" : "du mois", vsP = periode ? "vs période préc." : "vs mois préc.";
+  const duMois = deps.filter((o) => dans(o, pDebut, pFin)), prec = precDebut ? deps.filter((o) => dans(o, precDebut, pDebut)) : [];
   const total = somme(duMois), totalPrec = somme(prec);
   const parCat = (liste) => liste.reduce((acc, o) => ((acc[o.main_category || "Divers"] = (acc[o.main_category || "Divers"] || 0) + Number(o.amount)), acc), {});
   const cats = Object.entries(parCat(duMois)).sort((a, b) => b[1] - a[1]);
@@ -799,26 +872,28 @@ function vueStats() {
   const valMois = moisListe.map((d) => somme(deps.filter((o) => dans(o, d, new Date(d.getFullYear(), d.getMonth() + 1, 1)))));
   const maxMois = Math.max(...valMois, 1);
   const evol = (v, p) => {
-    if (!p) return v ? "Nouveau ce mois" : "";
+    if (periode && !precDebut) return "";
+    if (!p) return v ? (periode ? "Nouveau sur la période" : "Nouveau ce mois") : "";
     const pct = ((v - p) / p) * 100;
-    return `<span class="${pct > 0 ? "evol-hausse" : "evol-baisse"}">${pct > 0 ? "+" : ""}${pct.toFixed(0)} %</span> vs mois préc.`;
+    return `<span class="${pct > 0 ? "evol-hausse" : "evol-baisse"}">${pct > 0 ? "+" : ""}${pct.toFixed(0)} %</span> ${vsP}`;
   };
 
   $("#vue").innerHTML = `
     ${pillulesPf(etat.statsPf, "data-stpf")}
-    <div class="mois-nav">
+    ${barrePeriode()}
+    ${periode ? `<div class="mois-nav"><strong class="periode-titre">${esc(libellePeriode())}</strong></div>` : `<div class="mois-nav">
       <button class="btn-icone" type="button" id="m-prec" aria-label="Mois précédent">${icone("i-chev-l")}</button>
       <strong>${fMoisAn.format(m0)}</strong>
       <button class="btn-icone" type="button" id="m-suiv" aria-label="Mois suivant" ${m1 > auj ? "disabled" : ""}>${icone("i-chev")}</button>
-    </div>
+    </div>`}
     <div class="stats-grille">
       <section class="carte">
         <div class="donut-zone">
-          <div class="donut" style="background:${fond}" role="img" aria-label="Répartition des dépenses du mois par catégorie">
+          <div class="donut" style="background:${fond}" role="img" aria-label="Répartition des dépenses ${nomP} par catégorie">
             <div class="donut-centre"><div><small>Dépensé</small><strong class="num">${court(total)}</strong></div></div>
           </div>
           <div>
-            <p class="aide">Total du mois</p>
+            <p class="aide">Total ${periode ? "de la période" : "du mois"}</p>
             <p class="num total-mois">${mad(total)}</p>
             <p class="aide">${evol(total, totalPrec)}</p>
             <p class="aide" style="margin-top:.4rem">${duMois.length} dépense${duMois.length > 1 ? "s" : ""}</p>
@@ -830,16 +905,16 @@ function vueStats() {
               <div class="corps">
                 <div class="haut"><span>${esc(k)}</span><span class="num">${mad(v)}</span></div>
                 <div class="piste"><div class="rempli" style="width:${(v / (total || 1)) * 100}%;background:${styleMain(k)[1]}"></div></div>
-                <div class="bas"><span>${((v / (total || 1)) * 100).toFixed(1)} % du mois</span><span>${evol(v, catsPrec[k] || 0)}</span></div>
+                <div class="bas"><span>${((v / (total || 1)) * 100).toFixed(1)} % ${nomP}</span><span>${evol(v, catsPrec[k] || 0)}</span></div>
               </div>
-            </div>`).join("") || `<p class="vide">${icone("i-chart")}Aucune dépense ce mois-ci.</p>`}
+            </div>`).join("") || `<p class="vide">${icone("i-chart")}${periode ? "Aucune dépense sur cette période." : "Aucune dépense ce mois-ci."}</p>`}
         </div>
       </section>
       <div class="pile">
         <section class="carte">
           <div class="carte-tete"><h2>12 derniers mois</h2></div>
           <div class="barres-mois">
-            ${moisListe.map((d, i) => `<button type="button" data-mois="${d.getFullYear()}-${d.getMonth()}" aria-pressed="${d.getTime() === m0.getTime()}" title="${fMoisAn.format(d)} : ${mad(valMois[i])}" aria-label="${fMoisAn.format(d)} : ${mad(valMois[i])}">
+            ${moisListe.map((d, i) => `<button type="button" data-mois="${d.getFullYear()}-${d.getMonth()}" aria-pressed="${!periode && d.getTime() === m0.getTime()}" title="${fMoisAn.format(d)} : ${mad(valMois[i])}" aria-label="${fMoisAn.format(d)} : ${mad(valMois[i])}">
               <span class="b" style="height:${(valMois[i] / maxMois) * 100}%"></span><span>${fMoisCourt.format(d).replace(".", "")}</span></button>`).join("")}
           </div>
         </section>
@@ -853,13 +928,16 @@ function vueStats() {
     </div>`;
   $$("[data-stpf]").forEach((b) => b.addEventListener("click", () => { etat.statsPf = b.dataset.stpf; vueStats(); }));
   $$("[data-stat-cat]").forEach((el) => {
-    const go = () => voirCategorie(el.dataset.statCat, "", isoJour(m0), isoJour(new Date(m1 - 864e5)), etat.statsPf);
+    const go = () => periode ? voirCategorie(el.dataset.statCat, "", etat.periode.du, etat.periode.au, etat.statsPf)
+      : voirCategorie(el.dataset.statCat, "", isoJour(m0), isoJour(new Date(m1 - 864e5)), etat.statsPf);
     el.addEventListener("click", go);
     el.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   });
-  $("#m-prec").addEventListener("click", () => { etat.statsMois = mPrec; vueStats(); });
-  $("#m-suiv").addEventListener("click", () => { etat.statsMois = m1; vueStats(); });
-  $$("[data-mois]").forEach((b) => b.addEventListener("click", () => { const [a, m] = b.dataset.mois.split("-").map(Number); etat.statsMois = new Date(a, m, 1); vueStats(); }));
+  $("#m-prec")?.addEventListener("click", () => { etat.statsMois = mPrec; vueStats(); });
+  $("#m-suiv")?.addEventListener("click", () => { etat.statsMois = m1; vueStats(); });
+  // Un clic sur une barre revient à l'affichage par mois
+  $$("[data-mois]").forEach((b) => b.addEventListener("click", () => { const [a, m] = b.dataset.mois.split("-").map(Number); etat.statsMois = new Date(a, m, 1); etat.periode = { du: "", au: "" }; vueStats(); }));
+  brancherPeriode(vueStats);
 }
 
 // ============ Vue : Portefeuilles ============
@@ -1749,9 +1827,11 @@ async function ouvrirDetail(id) {
     </div>
     <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Fermer</button>
       ${o.enAttente ? `<button class="btn btn-danger" type="button" id="det-annuler">${icone("i-trash")}Supprimer</button>` : ""}
+      ${peutDupliquer(o) ? `<button class="btn" type="button" id="det-dupliquer">${icone("i-copie")}Dupliquer</button>` : ""}
       ${peutModifier(o) ? `<button class="btn btn-principal" type="button" id="det-modifier">${icone("i-edit")}Modifier</button>` : ""}</div>`;
   $$("[data-fermer]", dlgDetail).forEach((b) => b.addEventListener("click", () => dlgDetail.close()));
   $("#det-modifier")?.addEventListener("click", () => { dlgDetail.close(); ouvrirEdition(o); });
+  $("#det-dupliquer")?.addEventListener("click", () => { dlgDetail.close(); ouvrirEdition(null, o); });
   $("#det-annuler")?.addEventListener("click", async () => {
     if (!confirm("Supprimer cette opération qui n'a pas encore été envoyée ?")) return;
     await fileRetirer(String(o.id).slice(2)); dlgDetail.close(); toast("Opération supprimée"); await rafraichir();
@@ -1814,7 +1894,7 @@ function categoriesRecentes(n = 6) {
 }
 function rendreRecents() {
   const zone = $("#recents-cats");
-  const r = opEnCours ? [] : categoriesRecentes();
+  const r = opEnCours || formOp.main_category.value ? [] : categoriesRecentes();
   zone.hidden = !r.length;
   $(".puces", zone).innerHTML = r.map((x, i) => `<button type="button" class="puce" data-recent="${i}" style="--c:${styleMain(x.main)[1]}"><i aria-hidden="true"></i>${esc(x.sous || x.main)}</button>`).join("");
   $$("[data-recent]", zone).forEach((b) => b.addEventListener("click", () => {
@@ -1907,36 +1987,103 @@ async function envoyerPhotos(txId) {
   return echecs;
 }
 
-function ouvrirEdition(op = null) {
+// ============ Calculatrice du montant ============
+// Évalue « 1200+350*2 », « 1 500,50 × 3 », « (200+50)/2 »… sans eval(). Renvoie NaN si invalide.
+function calculer(texte) {
+  const src = String(texte ?? "").replace(/[\s\u00a0\u202f]/g, "").replace(/,/g, ".").replace(/[×xX]/g, "*").replace(/÷|:/g, "/").replace(/[−–]/g, "-");
+  if (!src) return NaN;
+  let i = 0;
+  const nombre = () => {
+    const m = /^\d+\.?\d*|^\.\d+/.exec(src.slice(i));
+    if (!m) throw 0;
+    i += m[0].length; return Number(m[0]);
+  };
+  const facteur = () => {
+    if (src[i] === "-") { i++; return -facteur(); }
+    if (src[i] === "+") { i++; return facteur(); }
+    if (src[i] === "(") { i++; const v = somme(); if (src[i] !== ")") throw 0; i++; return v; }
+    return nombre();
+  };
+  const terme = () => {
+    let v = facteur();
+    while (src[i] === "*" || src[i] === "/") { const op = src[i++]; const w = facteur(); v = op === "*" ? v * w : v / w; }
+    return v;
+  };
+  function somme() {
+    let v = terme();
+    while (src[i] === "+" || src[i] === "-") { const op = src[i++]; const w = terme(); v = op === "+" ? v + w : v - w; }
+    return v;
+  }
+  try { const v = somme(); return i === src.length && Number.isFinite(v) ? Math.round(v * 100) / 100 : NaN; } catch { return NaN; }
+}
+const estCalcul = (t) => /\d\s*[-+*/×÷x:−]\s*[\d(]|[()]/.test(String(t).replace(/^\s*[-+]/, ""));
+const ecrireMontant = (v) => String(v).replace(".", ",");
+function majApercuCalc() {
+  const t = formOp.amount.value, ap = $("#calc-apercu");
+  formOp.amount.classList.toggle("long", t.length > 7);
+  if (!estCalcul(t)) { ap.textContent = ""; return; }
+  const v = calculer(t);
+  ap.textContent = Number.isNaN(v) ? "Calcul incomplet" : `= ${mad(v)}`;
+  ap.classList.toggle("erreur", Number.isNaN(v));
+}
+function basculerCalc(ouvrir = $("#calc").hidden) {
+  $("#calc").hidden = !ouvrir;
+  $("#btn-calc").setAttribute("aria-expanded", String(ouvrir));
+  // Clavier du téléphone masqué quand la calculatrice est ouverte
+  formOp.amount.inputMode = ouvrir ? "none" : "decimal";
+  if (ouvrir) formOp.amount.blur();
+}
+$("#btn-calc").addEventListener("click", () => { basculerCalc(); vibrer(8); });
+$("#calc").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-calc]");
+  if (!b) return;
+  const k = b.dataset.calc, champ = formOp.amount;
+  if (k === "C") champ.value = "";
+  else if (k === "⌫") champ.value = champ.value.slice(0, -1);
+  else if (k === "=") { const v = calculer(champ.value); if (!Number.isNaN(v)) champ.value = ecrireMontant(v); else { toast("Calcul incomplet"); return; } }
+  else if (/[-+*/]/.test(k) && /[-+*/]$/.test(champ.value)) champ.value = champ.value.slice(0, -1) + k; // remplace l'opérateur précédent
+  else champ.value += k;
+  vibrer(6); majApercuCalc();
+});
+formOp.amount.addEventListener("input", majApercuCalc);
+// Calcul fait automatiquement en quittant le champ
+formOp.amount.addEventListener("change", () => {
+  if (!estCalcul(formOp.amount.value)) return;
+  const v = calculer(formOp.amount.value);
+  if (!Number.isNaN(v)) { formOp.amount.value = ecrireMontant(v); majApercuCalc(); }
+});
+
+// op : opération à modifier ; modele : opération à dupliquer (nouvelle opération pré-remplie, datée de maintenant)
+function ouvrirEdition(op = null, modele = null) {
   opEnCours = op;
   photosNouvelles.forEach((p) => URL.revokeObjectURL(p.url));
   photosNouvelles = []; photosASupprimer = [];
   formOp.reset();
   $(".msg", formOp).textContent = "";
-  $("#dlg-op-titre").textContent = op ? "Modifier l'opération" : "Nouvelle opération";
+  $("#dlg-op-titre").textContent = op ? "Modifier l'opération" : modele ? "Dupliquer l'opération" : "Nouvelle opération";
+  basculerCalc(false); $("#calc-apercu").textContent = ""; formOp.amount.classList.remove("long");
   $("#btn-supprimer-op").hidden = !op;
   $("#champ-nouvelle-cat").hidden = true;
   remplirSelectPf(formOp.wallet_id, { seulementMien: !estAdmin() });
   remplirSelectPf(formOp.to_wallet_id, { vide: true });
-  if (op) {
-    formOp.kind.value = op.kind;
-    formOp.wallet_id.value = op.wallet_id;
-    formOp.amount.value = op.amount;
-    formOp.to_wallet_id.value = op.to_wallet_id ?? "";
-    formOp.category.value = op.category && op.category !== op.main_category ? op.category : "";
-    formOp.notes.value = op.notes ?? "";
-    formOp.occurred_at.value = localISO(new Date(op.occurred_at));
-  } else {
-    if (monPf()) formOp.wallet_id.value = monPf();
-    formOp.occurred_at.value = localISO();
+  const source = op || modele;
+  if (!op && monPf()) formOp.wallet_id.value = monPf();
+  if (source) {
+    formOp.kind.value = source.kind;
+    if ([...formOp.wallet_id.options].some((x) => x.value === String(source.wallet_id))) formOp.wallet_id.value = source.wallet_id;
+    formOp.amount.value = ecrireMontant(Number(source.amount));
+    formOp.to_wallet_id.value = source.to_wallet_id ?? "";
+    formOp.category.value = source.category && source.category !== source.main_category ? source.category : "";
+    formOp.notes.value = source.notes ?? "";
   }
-  const main = op?.kind === "depense" ? op.main_category : "";
+  formOp.occurred_at.value = op ? localISO(new Date(op.occurred_at)) : localISO();
+  const main = source?.kind === "depense" ? source.main_category : "";
   formOp.main_category.value = main || "";
   rendreGrilleCats(main);
   majTypeOp(); majSousCategories(); rendrePhotosEdition(); rendreRecents(); rendrePucesSous();
   $("#btn-enreg-nouvelle").hidden = !!op;
   dlg.showModal();
-  if (!op) formOp.amount.focus();
+  if (!op && !modele) formOp.amount.focus();
 }
 
 $$("input[name=kind]", formOp).forEach((r) => r.addEventListener("change", majTypeOp));
@@ -1955,13 +2102,14 @@ formOp.addEventListener("submit", async (e) => {
   const ligne = {
     kind,
     wallet_id: Number(formOp.wallet_id.value),
-    amount: Math.round(Number(String(formOp.amount.value).replace(",", ".")) * 100) / 100,
+    amount: calculer(formOp.amount.value),
     to_wallet_id: kind === "transfert" ? Number(formOp.to_wallet_id.value) || null : null,
     main_category: kind === "depense" ? main : kind === "entree" ? "Ajout de solde" : kind === "retrait" ? "Retrait" : null,
     category: kind === "depense" ? sous || main : kind === "entree" ? "Ajout de solde" : kind === "retrait" ? "Retrait" : null,
     notes: formOp.notes.value.trim() || null,
     occurred_at: new Date(formOp.occurred_at.value).toISOString(),
   };
+  if (Number.isNaN(ligne.amount)) { msg.textContent = "Montant ou calcul invalide (exemple : 1200+350*2)."; formOp.amount.focus(); return; }
   if (!(ligne.amount > 0)) { msg.textContent = "Saisissez un montant supérieur à zéro."; formOp.amount.focus(); return; }
   if (!ligne.wallet_id) { msg.textContent = "Choisissez un portefeuille."; return; }
   if (kind === "depense" && !main) { msg.textContent = "Choisissez une catégorie."; return; }
@@ -2246,7 +2394,7 @@ $("#vue").addEventListener("click", (e) => {
 });
 $("#vue").addEventListener("keydown", (e) => {
   const el = e.target.closest("[data-voir-main][role=button]");
-  if (el && e.key === "Enter") voirCategorie(el.dataset.voirMain);
+  if (el && e.key === "Enter") voirCategorie(el.dataset.voirMain, el.dataset.voirSous || "", el.dataset.du || "", el.dataset.au || "");
 });
 
 // Fermer les feuilles en touchant le fond
