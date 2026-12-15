@@ -130,7 +130,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612151847"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612151904"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 // Dupliquer = créer une nouvelle opération : il faut pouvoir saisir (admin ou membre avec portefeuille)
@@ -624,6 +624,7 @@ async function charger() {
 // ============ Navigation ============
 const ROUTES = {
   accueil: { titre: "Accueil", ic: "i-home", vue: () => vueAccueil() },
+  bord: { titre: "Tableau de bord", ic: "i-bord", vue: () => vueBord() },
   stats: { titre: "Statistiques", ic: "i-chart", vue: () => vueStats() },
   portefeuilles: { titre: "Portefeuilles", ic: "i-wallet", vue: () => vuePortefeuilles() },
   operations: { titre: "Recherche", ic: "i-search", vue: () => vueOperations() },
@@ -640,7 +641,7 @@ const ROUTES = {
 function construireNav() {
   const peutSaisir = estAdmin() || !!monPf();
   const lien = (r) => `<a href="#/${r}" data-route="${r}">${icone(ROUTES[r].ic)}<span>${ROUTES[r].titre}</span></a>`;
-  $("#nav").innerHTML = ["accueil", "stats", "portefeuilles", "operations", "categories", "credits", "contributions", ...(estAdmin() ? ["projets", "admin"] : []), "compte"].map(lien).join("");
+  $("#nav").innerHTML = ["accueil", "bord", "stats", "portefeuilles", "operations", "categories", "credits", "contributions", ...(estAdmin() ? ["projets", "admin"] : []), "compte"].map(lien).join("");
   $("#nav-bas").innerHTML = `${lien("accueil")}${lien("stats")}
     ${peutSaisir ? `<button class="fab" type="button" data-nouvelle aria-label="Nouvelle opération">${icone("i-plus")}</button>` : "<span></span>"}
     ${lien("portefeuilles")}${lien("plus")}`;
@@ -652,7 +653,7 @@ function routeur() {
   if (!etat.moi) return;
   let route = location.hash.replace(/^#\/?/, "").split("/")[0] || "accueil";
   if (!ROUTES[route] || (ROUTES[route].admin && !estAdmin())) route = "accueil";
-  const actif = ["operations", "categories", "credits", "contributions", "projets", "sauvegardes", "admin", "compte"].includes(route) ? "plus" : route;
+  const actif = ["bord", "operations", "categories", "credits", "contributions", "projets", "sauvegardes", "admin", "compte"].includes(route) ? "plus" : route;
   $$("[data-route]").forEach((a) => {
     const courant = a.closest("#nav-bas") ? a.dataset.route === actif : a.dataset.route === route;
     courant ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
@@ -660,6 +661,11 @@ function routeur() {
   $("#titre-page").textContent = ROUTES[route].titre;
   $("#barre-actions").innerHTML = "";
   ROUTES[route].vue();
+  // Bouton Recherche rapide dans l'en-tête des pages principales
+  if (["accueil", "bord", "stats", "portefeuilles"].includes(route)) {
+    $("#barre-actions").insertAdjacentHTML("afterbegin", `<button class="btn-icone" type="button" id="btn-recherche" aria-label="Rechercher une opération" title="Rechercher (montant, note…)">${icone("i-search")}</button>`);
+    $("#btn-recherche").addEventListener("click", () => { etat.focusRecherche = true; location.hash = "#/operations"; });
+  }
   const v = $("#vue");
   if (etat.derniereRoute !== route) { v.classList.remove("entre"); void v.offsetWidth; v.classList.add("entre"); scrollTo({ top: 0 }); }
   etat.derniereRoute = route;
@@ -941,6 +947,113 @@ function vueStats() {
   brancherPeriode(vueStats);
 }
 
+// ============ Vue : Tableau de bord du projet ============
+const budgetProjet = () => { const b = Number((etat.projets || []).find((p) => p.id === projetCourant())?.budget); return b > 0 ? b : 0; };
+function vueBord() {
+  const periode = periodeActive();
+  const deps = etat.operations.filter((o) => o.kind === "depense");
+  const depsP = periode ? deps.filter(dansPeriode) : deps;
+  const totalTout = somme(deps), total = somme(depsP);
+  const entrees = somme(etat.operations.filter((o) => o.kind === "entree" && (!periode || dansPeriode(o))));
+  // Moyenne par mois : nombre de mois couverts (période choisie, sinon depuis la 1re dépense)
+  const dates = depsP.map((o) => new Date(o.occurred_at).getTime());
+  let [d0, d1] = periode ? bornesPeriodeChoisie() : [null, null];
+  d0 ||= dates.length ? new Date(Math.min(...dates)) : new Date();
+  d1 = d1 ? new Date(d1 - 864e5) : new Date();
+  const nbMois = Math.max(1, (d1.getFullYear() - d0.getFullYear()) * 12 + d1.getMonth() - d0.getMonth() + 1);
+
+  // Budget : comparé à toutes les dépenses du projet (pas seulement la période)
+  const budget = budgetProjet();
+  const util = budget ? (totalTout / budget) * 100 : 0;
+  const reste = budget - totalTout;
+  const coulBudget = util >= 100 ? "#c62828" : util >= 80 ? "#d97706" : "var(--primaire)";
+  const carteBudget = budget ? `
+    <section class="carte bord-budget">
+      <div class="carte-tete"><h2>Budget du projet</h2>${estAdmin() ? `<button class="btn btn-petit" type="button" id="bd-budget">${icone("i-edit")}Modifier</button>` : ""}</div>
+      <div class="bord-reste"><span>${reste >= 0 ? "Reste" : "Dépassement"}</span><strong class="num ${reste >= 0 ? "" : "neg"}">${nf.format(Math.abs(reste))} <small>${DEVISE}</small></strong></div>
+      <div class="piste bord-piste" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(util))}" aria-label="Budget utilisé"><div class="rempli" style="width:${Math.min(100, util)}%;background:${coulBudget}"></div></div>
+      <div class="bord-ligne"><span>Dépensé <strong class="num">${court(totalTout)}</strong></span><span><strong style="color:${coulBudget}">${util.toFixed(util < 10 ? 1 : 0)} %</strong> utilisé</span><span>Budget <strong class="num">${court(budget)}</strong></span></div>
+    </section>`
+    : estAdmin() ? `<section class="carte bord-budget bord-sans"><p class="aide">Aucun budget défini pour ${esc(nomProjet())}. Fixez-en un pour voir ce qui reste.</p><button class="btn btn-petit btn-principal" type="button" id="bd-budget">${icone("i-plus")}Définir un budget</button></section>` : "";
+
+  // Top catégories (6 + Autres)
+  const parCat = {};
+  depsP.forEach((o) => (parCat[o.main_category || "Divers"] = (parCat[o.main_category || "Divers"] || 0) + Number(o.amount)));
+  const cats = Object.entries(parCat).sort((a, b) => b[1] - a[1]);
+  const top = cats.slice(0, 6);
+  const autres = cats.slice(6).reduce((s, [, v]) => s + v, 0);
+  const maxCat = top[0]?.[1] || 1;
+  // Par portefeuille
+  const parPf = {};
+  depsP.forEach((o) => (parPf[o.wallet_id] = (parPf[o.wallet_id] || 0) + Number(o.amount)));
+  const pfs = Object.entries(parPf).sort((a, b) => b[1] - a[1]);
+  // Plus grosses dépenses
+  const grosses = [...depsP].sort((a, b) => b.amount - a.amount).slice(0, 5);
+
+  $("#vue").innerHTML = `
+    ${barrePeriode()}
+    ${carteBudget}
+    <div class="tuiles" aria-label="Chiffres clés">
+      <div class="tuile"><span>${periode ? "Dépensé" : "Dépensé (total)"}</span><strong class="num">${court(total)}</strong></div>
+      <div class="tuile"><span>Entrées</span><strong class="num pos">${court(entrees)}</strong></div>
+      <div class="tuile"><span>Moyenne / mois</span><strong class="num">${court(total / nbMois)}</strong></div>
+    </div>
+    <div class="stats-grille">
+      <section class="carte">
+        <div class="carte-tete"><h2>Top catégories</h2><span class="aide">${periode ? esc(libellePeriode()) : "Depuis le début"}</span></div>
+        ${top.length ? `<div class="bord-barres">${top.map(([k, v]) => `
+          <div class="bord-barre" role="button" tabindex="0" data-bd-cat="${esc(k)}" title="Voir les opérations">
+            <div class="haut">${pastille(styleMain(k), true)}<span class="nom">${esc(k)}</span><span class="num">${court(v)}</span><span class="pc">${pct(v, total)} %</span></div>
+            <div class="piste"><div class="rempli" style="width:${(v / maxCat) * 100}%;background:${styleMain(k)[1]}"></div></div>
+          </div>`).join("")}
+          ${autres ? `<div class="bord-barre"><div class="haut"><span class="nom">Autres (${cats.length - 6})</span><span class="num">${court(autres)}</span><span class="pc">${pct(autres, total)} %</span></div></div>` : ""}
+        </div>` : `<p class="vide">${icone("i-chart")}${periode ? "Aucune dépense sur cette période." : "Aucune dépense pour l'instant."}</p>`}
+      </section>
+      <div class="pile">
+        ${pfs.length > 1 ? `<section class="carte">
+          <div class="carte-tete"><h2>Par portefeuille</h2></div>
+          ${pfs.map(([id, v]) => `<div class="cat-ligne"><div class="corps"><div class="haut"><span>${esc(nomPf(Number(id)))}</span><span class="num">${court(v)} · ${pct(v, total)} %</span></div>
+            <div class="piste"><div class="rempli" style="width:${(v / pfs[0][1]) * 100}%;background:var(--primaire)"></div></div></div></div>`).join("")}
+        </section>` : ""}
+        ${grosses.length ? `<section class="carte">
+          <div class="carte-tete"><h2>Plus grosses dépenses</h2></div>
+          ${grosses.map((o) => `<button class="op" type="button" data-op="${o.id}">${pastille(styleCat(o))}
+            <span class="op-txt"><strong>${esc(o.category || o.main_category || "Dépense")}</strong><span>${fDateCourteP.format(new Date(o.occurred_at))} · ${esc(nomPf(o.wallet_id))}${o.notes ? ` · <bdi>${esc(o.notes.split("\n")[0])}</bdi>` : ""}</span></span>
+            <span class="op-mt num neg">−${court(o.amount)}</span></button>`).join("")}
+        </section>` : ""}
+      </div>
+    </div>`;
+  $$("[data-bd-cat]").forEach((el) => {
+    const go = () => voirCategorie(el.dataset.bdCat, "", etat.periode.du, etat.periode.au);
+    el.addEventListener("click", go);
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  });
+  $("#bd-budget")?.addEventListener("click", ouvrirBudget);
+  brancherPeriode(vueBord);
+  brancherOps();
+}
+function ouvrirBudget() {
+  const carte = $(".bord-budget"), actuel = budgetProjet();
+  carte.innerHTML = `<form id="form-budget" class="pile">
+    <label class="champ">Budget de ${esc(nomProjet())} (${DEVISE})<input name="budget" inputmode="decimal" autocomplete="off" placeholder="Ex. : 1500000" value="${actuel ? ecrireMontant(actuel) : ""}"></label>
+    <p class="aide">Calcul possible (ex. : 800000+250000). Laisser vide pour retirer le budget.</p>
+    <div style="display:flex;gap:.5rem;justify-content:flex-end"><button class="btn btn-petit" type="button" id="bd-annuler">Annuler</button><button class="btn btn-petit btn-principal" type="submit">Enregistrer</button></div>
+  </form>`;
+  const f = $("#form-budget");
+  f.budget.focus();
+  $("#bd-annuler").addEventListener("click", vueBord);
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const t = f.budget.value.trim(), v = t ? calculer(t) : null;
+    if (t && !(v > 0)) return toast("Montant invalide");
+    if (!navigator.onLine) return toast("Connexion internet nécessaire");
+    const { error } = await sb.from("projets").update({ budget: v }).eq("id", projetCourant());
+    if (error) return toast(erreur(error));
+    toast(v ? `Budget enregistré : ${mad(v)}` : "Budget retiré");
+    await rafraichir();
+  });
+}
+
 // ============ Vue : Portefeuilles ============
 function vuePortefeuilles() {
   const solde = (id) => Number(etat.soldes.find((s) => s.id === id)?.balance || 0);
@@ -1094,7 +1207,8 @@ function vuePlus() {
   $("#vue").innerHTML = `
     <nav class="carte menu" aria-label="Plus d'options">
       ${estAdmin() ? item("#/projets", "c-construction", "#0e7490", "Projets", `Projet affiché : ${esc(nomProjet())}`) : ""}
-      ${item("#/operations", "i-search", "#1c5fb4", "Recherche et export", "Filtrer toutes les opérations, exporter en CSV")}
+      ${item("#/bord", "i-bord", "#0b7a55", "Tableau de bord", "Dépensé, reste du budget, top catégories")}
+      ${item("#/operations", "i-search", "#1c5fb4", "Recherche et export", "Par montant, note ou catégorie ; export CSV")}
       ${item("#/categories", "i-tags", "#0b7a55", "Catégories", "Catégories et sous-catégories de dépenses")}
       ${item("#/credits", "c-banque", "#7c3aed", "Crédits", "Échéances, capital restant, intérêts payés")}
       ${item("#/contributions", "c-entree", "#be123c", "Contributions", "Combien chacun a apporté de sa poche")}
@@ -1122,10 +1236,43 @@ function vuePlus() {
 async function deconnexion() { await sb.auth.signOut(); etat.moi = null; location.hash = ""; }
 
 // ============ Vue : Recherche ============
+// Texte sans accents ni majuscules (garde l'arabe tel quel)
+const plat = (v) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// Montant écrit librement : « 1 500 », « 1500,50 », « 1.500 »
+function lireMontant(t) {
+  let x = String(t).replace(/[\s\u00a0\u202f]/g, "");
+  if (!/^\d[\d.,]*$/.test(x)) return NaN;
+  if (/^\d{1,3}(\.\d{3})+$/.test(x)) x = x.replace(/\./g, "");
+  return Number(x.replace(",", "."));
+}
+// Recherche : chaque mot doit correspondre. Un nombre cherche le montant (et les notes) ;
+// « >5000 », « <200 » et « 1000-3000 » donnent une fourchette de montants.
+function analyserRecherche(q) {
+  const crit = [];
+  const src = String(q).replace(/(\d)\s+(?=\d{3}\b)/g, "$1");  // « 1 500 » -> « 1500 »
+  for (const mot of src.trim().split(/\s+/).filter(Boolean)) {
+    let m;
+    if ((m = /^([<>]=?)(.+)$/.exec(mot)) && !Number.isNaN(lireMontant(m[2]))) {
+      const n = lireMontant(m[2]), op = m[1];
+      crit.push((o) => { const a = Number(o.amount); return op === ">" ? a > n : op === ">=" ? a >= n : op === "<" ? a < n : a <= n; });
+    } else if ((m = /^([\d.,]+)-([\d.,]+)$/.exec(mot)) && !Number.isNaN(lireMontant(m[1])) && !Number.isNaN(lireMontant(m[2]))) {
+      const [a, b] = [lireMontant(m[1]), lireMontant(m[2])].sort((x, y) => x - y);
+      crit.push((o) => Number(o.amount) >= a && Number(o.amount) <= b);
+    } else if (!Number.isNaN(lireMontant(mot))) {
+      const n = lireMontant(mot), txt = plat(mot);
+      crit.push((o) => Math.abs(Number(o.amount) - n) < 0.005 || plat(o.notes).includes(txt));
+    } else {
+      const txt = plat(mot);
+      crit.push((o) => plat(`${o.notes ?? ""} ${o.category ?? ""} ${o.main_category ?? ""} ${nomPf(o.wallet_id)} ${o.to_wallet_id ? nomPf(o.to_wallet_id) : ""} ${TYPES[o.kind]}`).includes(txt));
+    }
+  }
+  return (o) => crit.every((c) => c(o));
+}
+const nbFiltres = (f) => ["wallet", "kind", "main", "sous", "du", "au"].filter((k) => f[k]).length + (f.photos ? 1 : 0);
 function opsFiltrees() {
   const f = etat.filtres, wid = f.wallet ? Number(f.wallet) : 0;
   const du = f.du ? new Date(f.du + "T00:00") : null, au = f.au ? new Date(f.au + "T23:59:59") : null;
-  const q = f.q.trim().toLowerCase();
+  const correspond = f.q.trim() ? analyserRecherche(f.q) : null;
   return etat.operations.filter((o) => {
     if (!concerne(o, wid)) return false;
     if (f.kind && o.kind !== f.kind) return false;
@@ -1134,7 +1281,7 @@ function opsFiltrees() {
     if (f.photos && !etat.photos.get(o.id)?.length) return false;
     const d = new Date(o.occurred_at);
     if ((du && d < du) || (au && d > au)) return false;
-    if (q && !`${o.notes ?? ""} ${o.category ?? ""} ${o.main_category ?? ""} ${o.amount}`.toLowerCase().includes(q)) return false;
+    if (correspond && !correspond(o)) return false;
     return true;
   });
 }
@@ -1143,10 +1290,16 @@ function vueOperations() {
   const f = etat.filtres;
   const principales = [...new Set(etat.operations.map((o) => o.main_category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
   $("#barre-actions").innerHTML = `<button class="btn-icone" type="button" id="btn-csv" aria-label="Exporter en CSV" title="Exporter en CSV">${icone("i-download")}</button>`;
+  const nb = nbFiltres(f);
+  etat.filtresOuverts ??= nb > 0;
   $("#vue").innerHTML = `
-    <section class="carte">
-      <form class="filtres" id="filtres" role="search">
-        <label class="champ large">Recherche<input type="search" name="q" placeholder="Notes, montant, catégorie…" dir="auto"></label>
+    <form id="filtres" role="search" class="pile recherche-form">
+      <div class="recherche-barre">
+        <label class="recherche-champ">${icone("i-search")}<input type="search" name="q" placeholder="Montant, note, catégorie…" dir="auto" enterkeyhint="search" autocomplete="off" aria-label="Rechercher"></label>
+        <button class="btn btn-petit${nb ? " actif" : ""}" type="button" id="btn-filtres" aria-expanded="${etat.filtresOuverts}" aria-controls="filtres-plus">Filtres${nb ? ` (${nb})` : ""}</button>
+      </div>
+      <p class="aide recherche-aide">Ex. : <button type="button" data-ex="1500">1500</button> · <button type="button" data-ex=">5000">&gt;5000</button> · <button type="button" data-ex="1000-3000">1000-3000</button> · <button type="button" data-ex="ciment">ciment</button></p>
+      <section class="carte filtres" id="filtres-plus" ${etat.filtresOuverts ? "" : "hidden"}>
         <label class="champ">Portefeuille<select name="wallet"><option value="">Tous</option>${etat.portefeuilles.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label>
         <label class="champ">Type<select name="kind"><option value="">Tous</option>${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
         <label class="champ">Catégorie<select name="main"><option value="">Toutes</option>${principales.map((c) => `<option>${esc(c)}</option>`).join("")}</select></label>
@@ -1154,27 +1307,42 @@ function vueOperations() {
         <label class="champ">Du<input type="date" name="du"></label>
         <label class="champ">Au<input type="date" name="au"></label>
         <label class="champ" style="flex-direction:row;align-items:center;gap:.5rem;min-height:46px;align-self:end"><input type="checkbox" name="photos" style="width:22px;min-height:22px">Avec photos</label>
-      </form>
-      <div style="display:flex;gap:.5rem;margin-top:.75rem"><button class="btn btn-petit" id="btn-reinit" type="button">Réinitialiser</button></div>
-    </section>
+        <div style="display:flex;gap:.5rem;align-self:end"><button class="btn btn-petit" id="btn-reinit" type="button">Réinitialiser</button></div>
+      </section>
+    </form>
     <div id="resultats" class="pile"></div>`;
   const form = $("#filtres");
   for (const [k, v] of Object.entries(f)) if (form[k]) form[k].type === "checkbox" ? (form[k].checked = v) : (form[k].value = v);
   form.addEventListener("input", (e) => {
     for (const k of Object.keys(f)) f[k] = form[k].type === "checkbox" ? form[k].checked : form[k].value;
     etat.rechercheLimite = 60;
-    if (e.target.name === "main") { f.sous = ""; vueOperations(); } else rendreResultats();
+    if (e.target.name === "main") { f.sous = ""; vueOperations(); } else { rendreResultats(); majBoutonFiltres(); }
   });
+  $("#btn-filtres").addEventListener("click", (e) => {
+    etat.filtresOuverts = !etat.filtresOuverts;
+    $("#filtres-plus").hidden = !etat.filtresOuverts;
+    e.currentTarget.setAttribute("aria-expanded", etat.filtresOuverts);
+  });
+  $$("[data-ex]").forEach((b) => b.addEventListener("click", () => { form.q.value = f.q = b.dataset.ex; etat.rechercheLimite = 60; rendreResultats(); form.q.focus(); }));
+  // Après le focus que le routeur donne à la vue
+  if (etat.focusRecherche) { etat.focusRecherche = false; setTimeout(() => { form.q.focus(); form.q.select(); }, 0); }
   form.addEventListener("submit", (e) => e.preventDefault());
   $("#btn-reinit").addEventListener("click", () => { etat.filtres = filtresVides(); vueOperations(); });
   $("#btn-csv").addEventListener("click", exporterCSV);
   rendreResultats();
 }
 
+function majBoutonFiltres() {
+  const b = $("#btn-filtres"), nb = nbFiltres(etat.filtres);
+  if (!b) return;
+  b.textContent = `Filtres${nb ? ` (${nb})` : ""}`; b.classList.toggle("actif", nb > 0);
+}
 function rendreResultats() {
   const ops = opsFiltrees(), wid = etat.filtres.wallet ? Number(etat.filtres.wallet) : 0;
   const dep = ops.filter((o) => estSortie(o) && (!wid || o.wallet_id === wid)).reduce((s, o) => s + Number(o.amount), 0);
   const ent = ops.reduce((s, o) => s + (wid ? Math.max(0, signe(o, wid)) : o.kind === "entree" ? Number(o.amount) : 0), 0);
+  const q = etat.filtres.q.trim();
+  if (q && !ops.length) { $("#resultats").innerHTML = `<div class="carte vide">${icone("i-search")}Aucun résultat pour « ${esc(q)} ».</div>`; return; }
   $("#resultats").innerHTML = `
     <div class="section-titre"><h2>${ops.length} opération${ops.length > 1 ? "s" : ""}</h2>
       <span class="aide num"><span class="pos">+${court(ent)}</span> · <span class="neg">−${court(dep)}</span></span></div>
