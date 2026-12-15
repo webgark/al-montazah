@@ -1,5 +1,5 @@
 // Al Montazah — suivi des dépenses du chantier (HTML/CSS/JS + Supabase)
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
 import { SUPABASE_URL, SUPABASE_KEY, DEVISE } from "./config.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -129,7 +129,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612142358"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612150002"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
