@@ -1724,6 +1724,11 @@ function resumeCredit(c) {
   const prochaine = ech.find((e) => e.statut === "a_venir");
   return {
     ech, payees, prochaine, fin: ech[ech.length - 1],
+    // Remboursements partiels (montant libre) : lignes « partiel » du tableau, pas des échéances
+    partiels: payees.filter((e) => e.statut === "partiel"),
+    nbEch: ech.filter((e) => e.statut !== "partiel").length,
+    nbPayees: payees.filter((e) => e.statut !== "partiel").length,
+    aVenir: ech.filter((e) => e.statut === "a_venir"),
     restant: derniere ? Number(derniere.capital_restant) : Number(c.montant),
     capitalPaye: somme(payees, "capital"),
     fraisPayes: somme(payees, "interets") + somme(payees, "tva") + somme(payees, "assurance"),
@@ -1783,12 +1788,14 @@ function vuePrets() {
           ${gerer && r.reste > 0 ? `<button class="pilule pilule-ok" type="button" data-pret-rendu="${p.id}">${icone("c-pret-retour")}Remboursement reçu</button>` : ""}
           ${gerer ? `<button class="pilule" type="button" data-pret-encore="${p.id}">${icone("i-plus")}Prêter encore</button>` : ""}
           <button class="pilule" type="button" data-pret-histo="${p.id}" aria-expanded="${ouvert}">${icone("i-list")}${ouvert ? "Masquer" : "Historique"}</button>
+          ${gerer ? `<button class="pilule" type="button" data-pret-modif="${p.id}">${icone("i-edit")}Modifier</button>` : ""}
           ${gerer ? `<button class="pilule pilule-danger" type="button" data-pret-suppr="${p.id}">${icone("i-trash")}Supprimer</button>` : ""}
         </div>
         ${ouvert ? `<ul class="pret-histo">${r.ops.map((o) => `<li>
           <span class="cat-info"><strong>${o.kind === "entree" ? "Rendu" : "Prêté"}</strong><span class="aide">${fJ.format(new Date(o.occurred_at))}${o.notes ? ` · <bdi>${esc(o.notes)}</bdi>` : ""}</span></span>
           <strong class="num ${o.kind === "entree" ? "pos" : "neg"}">${o.kind === "entree" ? "+" : "−"}${nf.format(o.amount)}</strong>
-          ${gerer ? `<button class="btn-icone" type="button" data-pret-annuler="${o.id}" aria-label="Annuler ce mouvement" title="Annuler">${icone("i-x")}</button>` : ""}</li>`).join("")}</ul>` : ""}
+          ${gerer ? `<button class="btn-icone" type="button" data-pret-mvt="${o.id}" aria-label="Modifier ce mouvement" title="Modifier">${icone("i-edit")}</button>
+          <button class="btn-icone" type="button" data-pret-annuler="${o.id}" aria-label="Annuler ce mouvement" title="Annuler">${icone("i-x")}</button>` : ""}</li>`).join("")}</ul>` : ""}
       </section>`;
     }).join("") : `<p class="carte aide">Aucun prêt enregistré. Quand vous prêtez de l'argent à quelqu'un, il sort de votre portefeuille ; quand la personne vous le rend, il y revient.</p>`}
     ${!peutPreter ? `<p class="aide" style="text-align:center">Il faut un portefeuille pour prêter de l'argent.</p>` : ""}`;
@@ -1797,6 +1804,8 @@ function vuePrets() {
   $("#pret-ajout")?.addEventListener("click", () => ouvrirPret("nouveau"));
   $$("[data-pret-encore]").forEach((b) => b.addEventListener("click", () => ouvrirPret("encore", trouver(b.dataset.pretEncore))));
   $$("[data-pret-rendu]").forEach((b) => b.addEventListener("click", () => ouvrirPret("rendu", trouver(b.dataset.pretRendu))));
+  $$("[data-pret-modif]").forEach((b) => b.addEventListener("click", () => ouvrirModifPret(trouver(b.dataset.pretModif))));
+  $$("[data-pret-mvt]").forEach((b) => b.addEventListener("click", () => ouvrirMouvementPret(etat.operations.find((o) => o.id === Number(b.dataset.pretMvt)))));
   $$("[data-pret-histo]").forEach((b) => b.addEventListener("click", () => {
     const id = Number(b.dataset.pretHisto); etat.pretOuvert = etat.pretOuvert === id ? null : id; vuePrets();
   }));
@@ -1816,6 +1825,72 @@ function vuePrets() {
     toast("Mouvement annulé"); await rafraichir();
   }));
   if (etat.pretOuvert) $(`[data-pret-histo="${etat.pretOuvert}"]`)?.scrollIntoView({ block: "center" });
+}
+
+// Modifier un prêt : la personne et le portefeuille (toutes ses opérations suivent)
+function ouvrirModifPret(p) {
+  if (!p || !peutGererPret(p)) return;
+  let d = $("#dlg-pret-modif");
+  if (!d) { d = document.createElement("dialog"); d.id = "dlg-pret-modif"; d.className = "feuille"; d.setAttribute("aria-labelledby", "pret-modif-titre"); document.body.append(d); }
+  const pfs = etat.portefeuilles.filter((w) => (w.is_active || w.id === p.wallet_id) && (estAdmin() || mesPfs().has(w.id)));
+  d.innerHTML = `<form id="form-pret-modif">
+    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="pret-modif-titre">Modifier le prêt</h2><span class="espace-ic"></span></div>
+    <div class="feuille-corps pile">
+      <label class="champ">À qui ?<input name="nom" required maxlength="60" value="${esc(p.emprunteur)}" autocomplete="off"></label>
+      <label class="champ">Portefeuille<select name="wallet" required>${pfs.map((w) => `<option value="${w.id}" ${w.id === p.wallet_id ? "selected" : ""}>${esc(nomPf(w.id))}</option>`).join("")}</select></label>
+      <p class="aide">Changer de portefeuille déplace tout le prêt (l'argent prêté et les remboursements) : les deux soldes sont recalculés. Pour changer un montant ou une date, ouvrez l'historique et appuyez sur le crayon.</p>
+      <p class="msg" role="alert"></p>
+    </div>
+    <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Annuler</button><button class="btn btn-principal" type="submit">Enregistrer</button></div></form>`;
+  const f = $("#form-pret-modif", d), msg = $(".msg", f);
+  $$("[data-fermer]", d).forEach((b) => b.addEventListener("click", () => d.close()));
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!navigator.onLine) { msg.textContent = "Connexion internet nécessaire."; return; }
+    const btn = $("[type=submit]", f); btn.disabled = true; msg.textContent = "";
+    const { error } = await sb.rpc("mz_modifier_pret", { p_pret: p.id, p_emprunteur: f.nom.value.trim(), p_wallet: Number(f.wallet.value) });
+    btn.disabled = false;
+    if (error) { msg.textContent = erreur(error); return; }
+    vibrer(); d.close(); toast("Prêt modifié"); await rafraichir();
+  });
+  d.showModal();
+  f.nom.focus();
+}
+
+// Modifier un mouvement d'un prêt (argent prêté ou remboursement reçu) : montant, date, note
+function ouvrirMouvementPret(o) {
+  const p = o && (etat.prets || []).find((x) => x.id === o.pret_id);
+  if (!p || !peutGererPret(p)) return;
+  let d = $("#dlg-pret-mvt");
+  if (!d) { d = document.createElement("dialog"); d.id = "dlg-pret-mvt"; d.className = "feuille"; d.setAttribute("aria-labelledby", "pret-mvt-titre"); document.body.append(d); }
+  const auj = isoJour(new Date()), rendu = o.kind === "entree";
+  d.innerHTML = `<form id="form-pret-mvt">
+    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="pret-mvt-titre">${rendu ? "Modifier le remboursement" : "Modifier l'argent prêté"}</h2><span class="espace-ic"></span></div>
+    <div class="feuille-corps pile">
+      <p><strong>${esc(p.emprunteur)}</strong> · <span class="aide">${esc(nomPf(p.wallet_id))}</span></p>
+      <div class="grille2">
+        <label class="champ">Montant (${DEVISE})<input name="montant" type="number" inputmode="decimal" min="0.01" step="0.01" value="${Number(o.amount)}" required></label>
+        <label class="champ">Date<input name="date" type="date" value="${isoJour(new Date(o.occurred_at))}" max="${auj}" required></label>
+      </div>
+      <label class="champ">Note<input name="notes" maxlength="200" dir="auto" value="${esc(o.notes || "")}"></label>
+      <p class="msg" role="alert"></p>
+    </div>
+    <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Annuler</button><button class="btn btn-principal" type="submit">Enregistrer</button></div></form>`;
+  const f = $("#form-pret-mvt", d), msg = $(".msg", f);
+  $$("[data-fermer]", d).forEach((b) => b.addEventListener("click", () => d.close()));
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!navigator.onLine) { msg.textContent = "Connexion internet nécessaire."; return; }
+    const montant = Number(String(f.montant.value).replace(",", "."));
+    if (!(montant > 0)) { msg.textContent = "Montant invalide."; return; }
+    const btn = $("[type=submit]", f); btn.disabled = true; msg.textContent = "";
+    const { error } = await sb.rpc("mz_modifier_mouvement_pret", { p_tx: o.id, p_montant: montant, p_date: f.date.value, p_notes: f.notes.value.trim() || null });
+    btn.disabled = false;
+    if (error) { msg.textContent = erreur(error); return; }
+    vibrer(); d.close(); toast("Mouvement modifié"); await rafraichir();
+  });
+  d.showModal();
+  f.montant.focus();
 }
 
 // mode : "nouveau" (prêter à quelqu'un), "encore" (prêter encore à la même personne), "rendu" (remboursement reçu)
@@ -2122,7 +2197,8 @@ function vueCredits() {
     </section>` : ""}
 
     ${resumes.map(({ c, r }) => {
-      const pct = Math.round((r.payees.length / c.nb_echeances) * 100);
+      const pct = Math.round((r.nbPayees / (r.nbEch || 1)) * 100);
+      const dernierPartiel = r.payees[r.payees.length - 1]?.statut === "partiel" ? r.payees[r.payees.length - 1] : null;
       const ouvert = etat.creditOuvert === c.id;
       const pctCap = Math.round((r.capitalPaye / Number(c.montant)) * 100);
       return `<section class="carte credit">
@@ -2130,20 +2206,22 @@ function vueCredits() {
           ${anneau(pctCap, "#0b7a55", 76)}
           <div class="cat-info"><h2>${esc(c.nom)}</h2>
             <p class="credit-badges"><span class="badge-preteur ${c.preteur_type === "personne" ? "personne" : ""}">${icone(c.preteur_type === "personne" ? "i-user" : "c-banque")}${esc(libPreteur(c))}</span><span class="badge-mode ${estManuel(c) ? "manuel" : ""}">${libMode(c)}</span></p>
-            <p class="aide">${mad(c.montant)} · ${c.nb_echeances} ${estManuel(c) ? `échéance${c.nb_echeances > 1 ? "s" : ""}` : "mois"}${Number(c.taux_nominal) ? ` · ${String(c.taux_nominal).replace(".", ",")} % HT` : " · sans intérêts"}</p>
+            <p class="aide">${mad(c.montant)} · ${r.nbEch} ${estManuel(c) ? `échéance${r.nbEch > 1 ? "s" : ""}` : "mois"}${Number(c.taux_nominal) ? ` · ${String(c.taux_nominal).replace(".", ",")} % HT` : " · sans intérêts"}</p>
             <p class="aide">Payé depuis <strong>${esc(nomPf(c.wallet_id))}</strong> · fin ${dateEch(r.fin.date_echeance)}</p></div>
         </div>
         <div class="credit-ligne-temps" aria-hidden="true"><span style="width:${pct}%"></span></div>
-        <p class="aide" style="margin-top:-.4rem"><strong>${r.payees.length}</strong> / ${c.nb_echeances} échéances payées · capital remboursé ${pctCap} %</p>
+        <p class="aide" style="margin-top:-.4rem"><strong>${r.nbPayees}</strong> / ${r.nbEch} échéances payées${r.partiels.length ? ` · ${r.partiels.length} remboursement${r.partiels.length > 1 ? "s" : ""} libre${r.partiels.length > 1 ? "s" : ""}` : ""} · capital remboursé ${pctCap} %</p>
         <div class="credit-chiffres">
           <div><span class="aide">Capital restant</span><strong class="num">${mad(r.restant)}</strong></div>
-          <div><span class="aide">${estManuel(c) && c.nb_echeances === 1 ? "À rendre" : "Mensualité"}</span><strong class="num">${mad(c.mensualite)}</strong></div>
+          <div><span class="aide">${estManuel(c) && r.aVenir.length === 1 ? "À rendre" : "Mensualité"}</span><strong class="num">${mad(estManuel(c) && r.aVenir.length === 1 ? r.prochaine.mensualite : c.mensualite)}</strong></div>
           <div><span class="aide">Capital remboursé</span><strong class="num">${mad(r.capitalPaye)}</strong></div>
           <div class="frais"><span class="aide">Intérêts, TVA, assurance</span><strong class="num">${mad(r.fraisPayes)}</strong></div>
         </div>
         ${r.prochaine ? (estManuel(c) ? `<div class="credit-prochaine ${jours(r.prochaine.date_echeance) < 0 ? "retard" : ""}">Prochain remboursement : <strong>${dateEch(r.prochaine.date_echeance)}</strong> · ${mad(r.prochaine.mensualite)}${admin ? ` <button class="pilule pilule-petite" type="button" data-echeance="${c.id}:${r.prochaine.n}">Payer / changer la date</button>` : ""}</div>` : "")
           : `<div class="credit-prochaine fini">Crédit entièrement remboursé</div>`}
         <div class="cat-actions" style="padding:0;border:none">
+          ${admin && r.prochaine ? `<button class="pilule pilule-ok" type="button" data-remb-credit="${c.id}">${icone("c-pret-retour")}Rembourser un montant</button>` : ""}
+          ${admin && dernierPartiel ? `<button class="pilule" type="button" data-annul-remb="${c.id}">${icone("i-x")}Annuler le dernier remboursement (${court(dernierPartiel.capital)})</button>` : ""}
           <button class="pilule" type="button" data-tableau="${c.id}" aria-expanded="${ouvert}">${icone("i-list")}${ouvert ? "Masquer" : "Voir"} le tableau</button>
           ${admin ? `<button class="pilule" type="button" data-modif-credit="${c.id}">${icone("i-edit")}Modifier</button>
           <button class="pilule pilule-danger" type="button" data-suppr-credit="${c.id}">${icone("i-trash")}Supprimer</button>` : ""}
@@ -2151,10 +2229,10 @@ function vueCredits() {
         ${ouvert ? `<div class="table-wrap"><table class="tableau-amort">
           <thead><tr><th>N°</th><th>Échéance</th><th class="montant">Mensualité</th><th class="montant">Capital</th><th class="montant">Intérêts HT</th><th class="montant">TVA</th><th class="montant">Assurance</th><th class="montant">Capital restant</th><th>État</th></tr></thead>
           <tbody>${r.ech.map((e) => `<tr class="${e === r.prochaine ? "prochaine" : e.statut === "a_venir" ? "" : "payee"}">
-            <td>${e.n}</td><td>${dateEch(e.date_echeance)}</td><td class="montant num">${nf.format(e.mensualite)}</td><td class="montant num">${nf.format(e.capital)}</td>
+            <td>${e.statut === "partiel" ? "—" : e.n - r.partiels.filter((x) => x.n < e.n).length}</td><td>${dateEch(e.date_echeance)}</td><td class="montant num">${nf.format(e.mensualite)}</td><td class="montant num">${nf.format(e.capital)}</td>
             <td class="montant num">${nf.format(e.interets)}</td><td class="montant num">${nf.format(e.tva)}</td><td class="montant num">${nf.format(e.assurance)}</td>
             <td class="montant num">${nf.format(e.capital_restant)}</td>
-            <td>${e.statut === "a_venir" ? (estManuel(c) && admin && e === r.prochaine ? `<button class="pilule pilule-petite" type="button" data-echeance="${c.id}:${e.n}">Prochaine · Payer / date</button>` : e === r.prochaine ? '<span class="badge-attente">Prochaine</span>' : "À venir") : '<span class="badge-payee">Payée</span>'}</td></tr>`).join("")}</tbody>
+            <td>${e.statut === "a_venir" ? (estManuel(c) && admin && e === r.prochaine ? `<button class="pilule pilule-petite" type="button" data-echeance="${c.id}:${e.n}">Prochaine · Payer / date</button>` : e === r.prochaine ? '<span class="badge-attente">Prochaine</span>' : "À venir") : e.statut === "partiel" ? '<span class="badge-payee">Remboursement libre</span>' : '<span class="badge-payee">Payée</span>'}</td></tr>`).join("")}</tbody>
         </table></div>` : ""}
       </section>`;
     }).join("")}
@@ -2185,6 +2263,17 @@ function vueCredits() {
     if (error) return toast(erreur(error));
     toast("Crédit supprimé"); await rafraichir();
   }));
+  $$("[data-remb-credit]").forEach((b) => b.addEventListener("click", () => ouvrirRembCredit(etat.credits.find((x) => x.id === Number(b.dataset.rembCredit)))));
+  $$("[data-annul-remb]").forEach((b) => b.addEventListener("click", async () => {
+    const c = etat.credits.find((x) => x.id === Number(b.dataset.annulRemb));
+    if (!c || !confirm(`Annuler le dernier remboursement libre de « ${c.nom} » ? Ses opérations sont supprimées et le tableau est recalculé.`)) return;
+    if (!navigator.onLine) return toast("Connexion internet nécessaire.");
+    b.disabled = true;
+    const { error } = await sb.rpc("mz_annuler_remboursement_credit", { p_credit: c.id });
+    b.disabled = false;
+    if (error) return toast(erreur(error));
+    vibrer(); toast("Remboursement annulé"); await rafraichir();
+  }));
   $$("[data-echeance]").forEach((b) => b.addEventListener("click", () => {
     const [cid, n] = b.dataset.echeance.split(":").map(Number);
     ouvrirEcheance(etat.credits.find((x) => x.id === cid), etat.echeances.find((e) => e.credit_id === cid && e.n === n));
@@ -2195,6 +2284,56 @@ function vueCredits() {
     vueCredits();
     if (etat.creditOuvert) $(".tableau-amort tr.prochaine")?.scrollIntoView({ block: "center" });
   }));
+}
+
+// Rembourser le montant qu'on veut (admin) : tout ou une partie du capital restant.
+// La mensualité ne change pas : le reste du tableau est recalculé et la durée raccourcit.
+function ouvrirRembCredit(c) {
+  if (!c || !estAdmin()) return;
+  const r = resumeCredit(c);
+  if (!r.prochaine) return;
+  let d = $("#dlg-remb-credit");
+  if (!d) { d = document.createElement("dialog"); d.id = "dlg-remb-credit"; d.className = "feuille"; d.setAttribute("aria-labelledby", "remb-credit-titre"); document.body.append(d); }
+  const auj = isoJour(new Date()), reste = Number(r.restant);
+  d.innerHTML = `<form id="form-remb-credit">
+    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="remb-credit-titre">Rembourser un montant</h2><span class="espace-ic"></span></div>
+    <div class="feuille-corps pile">
+      <p><strong>${esc(c.nom)}</strong> · ${esc(libPreteur(c))}<br>Capital restant : <strong class="num">${mad(reste)}</strong><br><span class="aide">Depuis le portefeuille : ${esc(nomPf(c.wallet_id))}</span></p>
+      <div class="grille2">
+        <label class="champ">Montant (${DEVISE})<input name="montant" type="number" inputmode="decimal" min="0.01" step="0.01" max="${reste}" required></label>
+        <label class="champ">Date<input name="date" type="date" value="${auj}" max="${auj}" required></label>
+      </div>
+      <div class="filtre-bar"><button class="pilule" type="button" data-val="${reste}">Tout (${court(reste)})</button><button class="pilule" type="button" data-val="${Math.round(reste * 50) / 100}">La moitié</button></div>
+      <label class="champ">Note (facultatif)<input name="notes" maxlength="200" dir="auto" placeholder="ex. en espèces"></label>
+      <p class="aide">Vous pouvez rendre n'importe quel montant, pas forcément toute l'échéance. Il est retiré du capital restant${Number(c.taux_nominal) ? " (les intérêts baissent aussi)" : ""} ; la mensualité reste la même et le crédit finit plus tôt. Une erreur ? « Annuler le dernier remboursement » remet tout comme avant.</p>
+      <p class="aide" data-apercu></p>
+      <p class="msg" role="alert"></p>
+    </div>
+    <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Annuler</button><button class="btn btn-principal" type="submit">Rembourser</button></div></form>`;
+  const f = $("#form-remb-credit", d), msg = $(".msg", f);
+  const apercu = () => {
+    const m = Number(f.montant.value);
+    $("[data-apercu]", f).innerHTML = m > 0 && m <= reste ? `Après ce remboursement : capital restant <strong class="num">${mad(reste - m)}</strong>${reste - m <= 0.005 ? " · crédit soldé" : ""}` : "";
+  };
+  $$("[data-fermer]", d).forEach((b) => b.addEventListener("click", () => d.close()));
+  $$("[data-val]", f).forEach((b) => b.addEventListener("click", () => { f.montant.value = b.dataset.val; apercu(); }));
+  f.montant.addEventListener("input", apercu);
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!navigator.onLine) { msg.textContent = "Connexion internet nécessaire."; return; }
+    const montant = Number(String(f.montant.value).replace(",", "."));
+    if (!(montant > 0)) { msg.textContent = "Montant invalide."; return; }
+    if (montant > reste + 0.001) { msg.textContent = `Le montant dépasse le capital restant (${mad(reste)}).`; return; }
+    const btn = $("[type=submit]", f); btn.disabled = true; msg.textContent = "";
+    const { error } = await sb.rpc("mz_rembourser_credit", { p_credit: c.id, p_montant: montant, p_date: f.date.value, p_notes: f.notes.value.trim() || null });
+    btn.disabled = false;
+    if (error) { msg.textContent = erreur(error); return; }
+    vibrer(); d.close();
+    toast(montant >= reste - 0.005 ? "Crédit entièrement remboursé" : `Remboursement de ${mad(montant)} enregistré`);
+    await rafraichir();
+  });
+  d.showModal();
+  f.montant.focus();
 }
 
 // Modifier le nom ou le portefeuille d'un crédit (admin) : s'applique aux prochaines échéances
@@ -2254,11 +2393,12 @@ const valeursPreteur = (f) => ({ preteur_type: f.preteur.value, preteur_nom: f.p
 // Une échéance (mode manuel) : la marquer payée ou changer sa date (admin)
 function ouvrirEcheance(c, e) {
   if (!c || !e || !estAdmin() || e.statut !== "a_venir") return;
+  const rc = resumeCredit(c), numEch = e.n - rc.partiels.filter((x) => x.n < e.n).length;
   let d = $("#dlg-echeance");
   if (!d) { d = document.createElement("dialog"); d.id = "dlg-echeance"; d.className = "feuille"; d.setAttribute("aria-labelledby", "ech-titre"); document.body.append(d); }
   const auj = isoJour(new Date());
   d.innerHTML = `<form id="form-echeance">
-    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="ech-titre">Échéance ${e.n} / ${c.nb_echeances}</h2><span class="espace-ic"></span></div>
+    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="ech-titre">Échéance ${numEch} / ${rc.nbEch}</h2><span class="espace-ic"></span></div>
     <div class="feuille-corps pile">
       <p><strong>${esc(c.nom)}</strong> · ${esc(libPreteur(c))}<br><span class="num" style="font-size:1.3rem;font-weight:800">${mad(e.mensualite)}</span> à rendre depuis <strong>${esc(nomPf(c.wallet_id))}</strong></p>
       <h3>Changer la date prévue</h3>
