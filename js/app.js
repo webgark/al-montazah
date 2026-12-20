@@ -156,14 +156,43 @@ const fHeure = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-di
 const fJourSem = new Intl.DateTimeFormat("fr-FR", { weekday: "long" });
 const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
-const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
+const pfParId = (id) => etat.portefeuilles.find((w) => w.id === id);
+// Nom affiché : un compte montre son portefeuille (« Hicham · CIH »)
+const nomPf = (id) => {
+  const w = pfParId(id);
+  if (!w) return "—";
+  const p = w.parent_id ? pfParId(w.parent_id) : null;
+  return p ? `${p.name} · ${w.name}` : w.name;
+};
+// ============ Comptes d'un portefeuille (Barid, CIH, Espèce…) ============
+const comptesDe = (id) => etat.portefeuilles.filter((w) => w.parent_id === id).sort((a, b) => a.name.localeCompare(b.name, "fr"));
+// Le portefeuille et tous ses comptes
+const famille = (id) => new Set([id, ...comptesDe(id).map((w) => w.id)]);
+// L'opération/le portefeuille « id » fait-il partie de la sélection « wid » (0 = tous) ?
+const dansPf = (id, wid) => !wid || id === wid || (!!id && pfParId(id)?.parent_id === wid);
+const soldeDe = (id) => Number(etat.soldes.find((s) => s.id === id)?.balance || 0);
+const soldeFamille = (id) => [...famille(id)].reduce((t, x) => t + soldeDe(x), 0);
+// Portefeuilles principaux (sans les comptes)
+const pfPrincipaux = () => etat.portefeuilles.filter((w) => !w.parent_id);
+// Portefeuilles où je peux saisir : le mien et ses comptes
+const mesPfs = () => (monPf() ? famille(monPf()) : new Set());
+// Trie : chaque portefeuille principal suivi de ses comptes
+function ordrePf(liste) {
+  const ids = new Set(liste.map((w) => w.id));
+  const res = [];
+  for (const w of liste.filter((x) => !x.parent_id || !ids.has(x.parent_id))) {
+    res.push(w);
+    if (!w.parent_id) res.push(...liste.filter((c) => c.parent_id === w.id).sort((a, b) => a.name.localeCompare(b.name, "fr")));
+  }
+  return res;
+}
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612202007"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612202022"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !op.pret_id && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 // Dupliquer = créer une nouvelle opération : il faut pouvoir saisir (admin ou membre avec portefeuille)
 const peutDupliquer = (op) => (estAdmin() || !!monPf()) && !op.pret_id && !(op.credit_id && !estAdmin());
-const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
+const peutModifierBase = (op) => estAdmin() || mesPfs().has(op.wallet_id);
 // ============ Projets ============
 const projetCourant = () => {
   const id = Number(localStorage.getItem("mz_projet")) || 1;
@@ -280,10 +309,14 @@ function erreur(e) {
 function signe(op, walletId) {
   const a = Number(op.amount);
   if (op.kind === "entree") return a;
-  if (op.kind === "transfert") return walletId ? (op.to_wallet_id === walletId ? a : -a) : 0;
+  if (op.kind === "transfert") {
+    if (!walletId) return 0;
+    const de = dansPf(op.wallet_id, walletId), vers = dansPf(op.to_wallet_id, walletId);
+    return de && vers ? 0 : vers ? a : -a;
+  }
   return -a;
 }
-const estExclu = (id) => etat.pfExclus?.has(Number(id));
+const estExclu = (id) => etat.pfExclus?.has(Number(id)) || (!!pfParId(Number(id))?.parent_id && etat.pfExclus?.has(pfParId(Number(id)).parent_id));
 const totalVisible = () => etat.soldes.filter((w) => !estExclu(w.id)).reduce((s, w) => s + Number(w.balance), 0);
 async function basculerExclu(id) {
   id = Number(id);
@@ -292,7 +325,7 @@ async function basculerExclu(id) {
   const { error } = await sb.from("preferences").upsert({ user_id: etat.moi.user_id, pf_exclus: [...etat.pfExclus], updated_at: new Date().toISOString() });
   if (error) toast(erreur(error));
 }
-const concerne = (op, wid) => !wid || op.wallet_id === wid || op.to_wallet_id === wid;
+const concerne = (op, wid) => !wid || dansPf(op.wallet_id, wid) || dansPf(op.to_wallet_id, wid);
 
 // ============ Hors ligne : stockage local (IndexedDB) ============
 const estErreurReseau = (e) => !navigator.onLine || /fetch|network|load failed|timeout|ERR_INTERNET/i.test(`${e?.message || ""} ${e?.details || ""} ${e?.name || ""} ${e || ""}`);
@@ -730,7 +763,7 @@ const rafraichir = async () => { await charger(); routeur(); };
 function pillulesPf(courant, attr) {
   return `<div class="filtre-bar" role="group" aria-label="Filtrer par portefeuille">
     <button class="pilule" type="button" ${attr}="" aria-pressed="${!courant}">Tous</button>
-    ${etat.portefeuilles.filter((w) => w.is_active).map((w) => `<button class="pilule" type="button" ${attr}="${w.id}" aria-pressed="${String(w.id) === courant}">${esc(w.name)}</button>`).join("")}
+    ${pfPrincipaux().filter((w) => w.is_active).map((w) => `<button class="pilule" type="button" ${attr}="${w.id}" aria-pressed="${String(w.id) === courant}">${esc(w.name)}</button>`).join("")}
   </div>`;
 }
 
@@ -768,7 +801,7 @@ function groupesParJour(ops, wid) {
     g.ops.push(o);
   }
   return groupes.map((g) => {
-    const sorties = g.ops.filter((o) => estSortie(o) && (!w || o.wallet_id === w)).reduce((s, o) => s + Number(o.amount), 0);
+    const sorties = g.ops.filter((o) => estSortie(o) && dansPf(o.wallet_id, w)).reduce((s, o) => s + Number(o.amount), 0);
     const entrees = g.ops.reduce((s, o) => s + (w ? Math.max(0, signe(o, w)) : o.kind === "entree" ? Number(o.amount) : 0), 0);
     return `<section class="jour">
       <div class="jour-tete">
@@ -853,17 +886,17 @@ function vueAccueil() {
   const hier = new Date(auj); hier.setDate(hier.getDate() - 1);
   const semaine = new Date(auj); semaine.setDate(semaine.getDate() - ((semaine.getDay() + 6) % 7));
   const mois = debutMois(maintenant);
-  const sortiesDepuis = (de, a = null) => tousOps.filter((o) => estSortie(o) && (!wid || o.wallet_id === wid))
+  const sortiesDepuis = (de, a = null) => tousOps.filter((o) => estSortie(o) && dansPf(o.wallet_id, wid))
     .filter((o) => { const d = new Date(o.occurred_at); return d >= de && (!a || d < a); })
     .reduce((s, o) => s + Number(o.amount), 0);
-  const solde = wid ? Number(etat.soldes.find((s) => s.id === wid)?.balance || 0) : totalVisible();
+  const solde = wid ? soldeFamille(wid) : totalVisible();
   // Totaux affichés : la période choisie, sinon le mois en cours
   const opsResume = periode ? ops : tousOps.filter((o) => new Date(o.occurred_at) >= mois);
   const entreesResume = opsResume.reduce((s, o) => s + (wid ? Math.max(0, signe(o, wid)) : o.kind === "entree" ? Number(o.amount) : 0), 0);
-  const sortiesResume = opsResume.filter((o) => estSortie(o) && (!wid || o.wallet_id === wid)).reduce((s, o) => s + Number(o.amount), 0);
+  const sortiesResume = opsResume.filter((o) => estSortie(o) && dansPf(o.wallet_id, wid)).reduce((s, o) => s + Number(o.amount), 0);
 
   const parCat = {};
-  opsResume.filter((o) => o.kind === "depense" && (!wid || o.wallet_id === wid))
+  opsResume.filter((o) => o.kind === "depense" && dansPf(o.wallet_id, wid))
     .forEach((o) => (parCat[o.main_category] = (parCat[o.main_category] || 0) + Number(o.amount)));
   const top = Object.entries(parCat).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const maxTop = top[0]?.[1] || 1;
@@ -907,7 +940,7 @@ function vueAccueil() {
 function vueStats() {
   const wid = etat.statsPf ? Number(etat.statsPf) : 0;
   const m0 = etat.statsMois, m1 = new Date(m0.getFullYear(), m0.getMonth() + 1, 1), mPrec = new Date(m0.getFullYear(), m0.getMonth() - 1, 1);
-  const deps = etat.operations.filter((o) => o.kind === "depense" && (!wid || o.wallet_id === wid));
+  const deps = etat.operations.filter((o) => o.kind === "depense" && dansPf(o.wallet_id, wid));
   const dans = (o, a, b) => { const d = new Date(o.occurred_at); return (!a || d >= a) && (!b || d < b); };
   const somme = (liste) => liste.reduce((s, o) => s + Number(o.amount), 0);
   // Période analysée : la période choisie (Du … Au) sinon le mois affiché ; comparée à la période précédente de même durée
@@ -1111,44 +1144,47 @@ function ouvrirBudget() {
 
 // ============ Vue : Portefeuilles ============
 function vuePortefeuilles() {
-  const solde = (id) => Number(etat.soldes.find((s) => s.id === id)?.balance || 0);
+  const solde = soldeFamille;
   const total = totalVisible();
-  const nbExclus = etat.portefeuilles.filter((w) => estExclu(w.id)).length;
+  const nbExclus = pfPrincipaux().filter((w) => estExclu(w.id)).length;
   const mois = debutMois(new Date());
-  const liste = [...etat.portefeuilles].sort((a, b) => (b.id === monPf()) - (a.id === monPf()) || (b.is_active - a.is_active) || solde(b.id) - solde(a.id));
+  const liste = pfPrincipaux().sort((a, b) => (b.id === monPf()) - (a.id === monPf()) || (b.is_active - a.is_active) || solde(b.id) - solde(a.id));
   $("#vue").innerHTML = `
     <div class="total-pf"><div class="lib">Solde total</div><div class="val num">${nf.format(total)} <small style="font-size:1rem;color:var(--doux)">${DEVISE}</small></div>
       ${nbExclus ? `<div class="aide">${nbExclus} portefeuille${nbExclus > 1 ? "s" : ""} non compté${nbExclus > 1 ? "s" : ""} dans le total</div>` : ""}</div>
     <div class="pf-grille">
       ${liste.map((w) => {
-        const depMois = etat.operations.filter((o) => estSortie(o) && o.wallet_id === w.id && new Date(o.occurred_at) >= mois).reduce((t, o) => t + Number(o.amount), 0);
+        const depMois = etat.operations.filter((o) => estSortie(o) && dansPf(o.wallet_id, w.id) && new Date(o.occurred_at) >= mois).reduce((t, o) => t + Number(o.amount), 0);
         const membres = etat.membres.filter((m) => etat.projetMembres.some((x) => x.projet_id === projetCourant() && x.user_id === m.user_id && x.wallet_id === w.id) || m.proprietaire === w.id).map((m) => m.display_name || identifiant(m).split("@")[0]);
         const exclu = estExclu(w.id);
-        const prete = (etat.prets || []).filter((x) => x.wallet_id === w.id).reduce((t, x) => t + Math.max(0, resumePret(x).reste), 0);
+        const comptes = comptesDe(w.id);
+        const prete = (etat.prets || []).filter((x) => dansPf(x.wallet_id, w.id)).reduce((t, x) => t + Math.max(0, resumePret(x).reste), 0);
         return `<div class="pf-carte ${w.is_active ? "" : "inactif"} ${exclu ? "exclu" : ""}" style="background:${GRADIENTS[w.id % GRADIENTS.length]}">
           <button class="pf-oeil" type="button" data-oeil="${w.id}" aria-pressed="${exclu}" aria-label="${exclu ? "Compter" : "Ne pas compter"} ${esc(w.name)} dans le total" title="${exclu ? "Compter dans le total" : "Ne pas compter dans le total"}">${icone(exclu ? "i-oeil-barre" : "i-oeil")}</button>
           <button class="pf-lien" type="button" data-pf="${w.id}">
           <div class="pf-haut"><span class="av">${esc(initiales(w.name))}</span><strong>${esc(w.name)}</strong>${w.id === monPf() ? '<span class="badge">Le mien</span>' : !w.is_active ? '<span class="badge">Inactif</span>' : ""}</div>
-          <div><div class="pf-solde num"><span class="pf-montant">${nf.format(solde(w.id))}</span><small>${DEVISE}</small></div><div style="font-size:.8rem;opacity:.85">${exclu ? "Non compté dans le total" : "Solde disponible"}${prete > 0 ? ` · ${court(prete)} prêtés` : ""}</div></div>
+          <div><div class="pf-solde num"><span class="pf-montant">${nf.format(solde(w.id))}</span><small>${DEVISE}</small></div><div style="font-size:.8rem;opacity:.85">${exclu ? "Non compté dans le total" : comptes.length ? `Total de ${comptes.length} compte${comptes.length > 1 ? "s" : ""}` : "Solde disponible"}${prete > 0 ? ` · ${court(prete)} prêtés` : ""}</div></div>
           <div class="pf-bas"><span>Ce mois : −${court(depMois)}</span><span>${membres.length ? esc(membres.join(", ")) : "Aucun membre"}</span></div>
-        </button></div>`;
+        </button>${comptes.length ? `<div class="pf-comptes">${[...comptes, ...(soldeDe(w.id) ? [{ id: w.id, name: "Non réparti", is_active: true }] : [])].map((c) =>
+          `<button type="button" class="pf-compte ${c.is_active ? "" : "inactif"}" data-compte-pf="${c.id}"><span>${esc(c.name)}</span><strong class="num">${nf.format(soldeDe(c.id))}</strong></button>`).join("")}</div>` : ""}</div>`;
       }).join("")}
     </div>
     ${estAdmin() ? `<form id="form-pf-rapide" class="carte pf-ajout">
-      <label class="champ" style="flex:1">Nouveau portefeuille<input name="name" required maxlength="40" placeholder="Ex. : Caisse" autocomplete="off"></label>
+      <label class="champ" style="flex:1">Nouveau portefeuille ou compte<input name="name" required maxlength="40" placeholder="Ex. : Caisse, CIH, Espèce" autocomplete="off"></label>
+      <label class="champ" style="flex:1">Dans<select name="parent"><option value="">— Portefeuille séparé —</option>${pfPrincipaux().filter((w) => w.is_active).map((w) => `<option value="${w.id}">Compte de ${esc(w.name)}</option>`).join("")}</select></label>
       <button class="btn btn-principal" type="submit">${icone("i-plus")}Ajouter</button>
     </form>` : ""}`;
   $("#form-pf-rapide")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const nom = e.target.name.value.trim();
+    const nom = e.target.name.value.trim(), parent = Number(e.target.parent.value) || null;
     if (!navigator.onLine) return toast("Connexion internet nécessaire");
-    const { error } = await sb.from("wallets").insert({ name: nom, projet_id: projetCourant() });
+    const { error } = await sb.from("wallets").insert({ name: nom, projet_id: projetCourant(), ...(parent ? { parent_id: parent } : {}) });
     if (error) return toast(error.code === "23505" ? "Ce nom existe déjà dans ce projet" : erreur(error));
-    toast(`Portefeuille « ${nom} » ajouté`); await rafraichir();
+    toast(parent ? `Compte « ${nom} » ajouté à ${nomPf(parent)}` : `Portefeuille « ${nom} » ajouté`); await rafraichir();
   });
   $$("[data-oeil]").forEach((b) => b.addEventListener("click", async () => { await basculerExclu(b.dataset.oeil); vuePortefeuilles(); }));
-  $$("[data-pf]").forEach((b) => b.addEventListener("click", () => {
-    etat.filtres = { ...filtresVides(), wallet: b.dataset.pf };
+  $$("[data-pf], [data-compte-pf]").forEach((b) => b.addEventListener("click", () => {
+    etat.filtres = { ...filtresVides(), wallet: b.dataset.pf || b.dataset.comptePf };
     etat.rechercheLimite = 60;
     location.hash = "#/operations";
   }));
@@ -1357,7 +1393,7 @@ function vueOperations() {
       </div>
       <p class="aide recherche-aide">Ex. : <button type="button" data-ex="1500">1500</button> · <button type="button" data-ex=">5000">&gt;5000</button> · <button type="button" data-ex="1000-3000">1000-3000</button> · <button type="button" data-ex="ciment">ciment</button></p>
       <section class="carte filtres" id="filtres-plus" ${etat.filtresOuverts ? "" : "hidden"}>
-        <label class="champ">Portefeuille<select name="wallet"><option value="">Tous</option>${etat.portefeuilles.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></label>
+        <label class="champ">Portefeuille<select name="wallet"><option value="">Tous</option>${ordrePf(etat.portefeuilles).map((w) => `<option value="${w.id}">${w.parent_id ? "\u00a0\u00a0\u21b3 " + esc(w.name) : esc(w.name)}</option>`).join("")}</select></label>
         <label class="champ">Type<select name="kind"><option value="">Tous</option>${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
         <label class="champ">Catégorie<select name="main"><option value="">Toutes</option>${principales.map((c) => `<option>${esc(c)}</option>`).join("")}</select></label>
         <label class="champ">Sous-catégorie<select name="sous" ${f.main ? "" : "disabled"}><option value="">Toutes</option>${sousDe(f.main).map((c) => `<option>${esc(c)}</option>`).join("")}</select></label>
@@ -1396,7 +1432,7 @@ function majBoutonFiltres() {
 }
 function rendreResultats() {
   const ops = opsFiltrees(), wid = etat.filtres.wallet ? Number(etat.filtres.wallet) : 0;
-  const dep = ops.filter((o) => estSortie(o) && (!wid || o.wallet_id === wid)).reduce((s, o) => s + Number(o.amount), 0);
+  const dep = ops.filter((o) => estSortie(o) && dansPf(o.wallet_id, wid)).reduce((s, o) => s + Number(o.amount), 0);
   const ent = ops.reduce((s, o) => s + (wid ? Math.max(0, signe(o, wid)) : o.kind === "entree" ? Number(o.amount) : 0), 0);
   const q = etat.filtres.q.trim();
   if (q && !ops.length) { $("#resultats").innerHTML = `<div class="carte vide">${icone("i-search")}Aucun résultat pour « ${esc(q)} ».</div>`; return; }
@@ -1676,7 +1712,7 @@ function resumePret(p) {
   const rendu = ops.filter((o) => o.kind === "entree").reduce((t, o) => t + Number(o.amount), 0);
   return { ops, prete, rendu, reste: Math.round((prete - rendu) * 100) / 100, debut: ops[0]?.occurred_at };
 }
-const peutGererPret = (p) => estAdmin() || (!!monPf() && p.wallet_id === monPf());
+const peutGererPret = (p) => estAdmin() || mesPfs().has(p.wallet_id);
 function resumePretsTexte() {
   const r = (etat.prets || []).map(resumePret).filter((x) => x.reste > 0);
   return r.length ? `${mad(r.reduce((t, x) => t + x.reste, 0))} à récupérer` : "L'argent que vous prêtez et qu'on vous rend";
@@ -1761,14 +1797,14 @@ function ouvrirPret(mode, p = null) {
   const r = p ? resumePret(p) : null;
   const auj = isoJour(new Date());
   const titre = mode === "rendu" ? `Remboursement de ${esc(p.emprunteur)}` : mode === "encore" ? `Prêter encore à ${esc(p.emprunteur)}` : "Prêter de l'argent";
-  const pfs = etat.portefeuilles.filter((w) => w.is_active && (estAdmin() || w.id === monPf()));
+  const pfs = etat.portefeuilles.filter((w) => w.is_active && (estAdmin() || mesPfs().has(w.id)));
   const noms = [...new Set((etat.prets || []).map((x) => x.emprunteur))].sort((a, b) => a.localeCompare(b, "fr"));
   d.innerHTML = `<form id="form-pret">
     <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="pret-titre">${titre}</h2><span class="espace-ic"></span></div>
     <div class="feuille-corps pile">
       ${mode === "nouveau" ? `<label class="champ">À qui ?<input name="nom" required maxlength="60" placeholder="ex. Youssef" autocomplete="off" list="pret-noms"></label>
         <datalist id="pret-noms">${noms.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
-        <label class="champ">Depuis le portefeuille<select name="wallet" required>${pfs.map((w) => `<option value="${w.id}" ${w.id === monPf() ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>`
+        <label class="champ">Depuis le portefeuille<select name="wallet" required>${pfs.map((w) => `<option value="${w.id}" ${w.id === monPf() ? "selected" : ""}>${esc(nomPf(w.id))}</option>`).join("")}</select></label>`
         : `<p>${mode === "rendu" ? `Reste à rendre : <strong class="num">${mad(r.reste)}</strong>` : `Déjà prêté : <strong class="num">${mad(r.prete)}</strong> · reste <strong class="num">${mad(r.reste)}</strong>`}<br><span class="aide">Portefeuille : ${esc(nomPf(p.wallet_id))}</span></p>`}
       <div class="grille2">
         <label class="champ">Montant (${DEVISE})<input name="montant" type="number" inputmode="decimal" min="0.01" step="0.01" ${mode === "rendu" ? `max="${r.reste}" value="${r.reste}"` : ""} required></label>
@@ -2379,8 +2415,8 @@ let photosASupprimer = [];  // {id, path}
 
 function remplirSelectPf(select, { seulementMien = false, vide = false } = {}) {
   const liste = etat.portefeuilles.filter((w) => w.is_active || (opEnCours && [opEnCours.wallet_id, opEnCours.to_wallet_id].includes(w.id)));
-  const choix = seulementMien ? liste.filter((w) => w.id === monPf()) : liste;
-  select.innerHTML = (vide ? '<option value="">— Choisir —</option>' : "") + choix.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join("");
+  const choix = ordrePf(seulementMien ? liste.filter((w) => mesPfs().has(w.id)) : liste);
+  select.innerHTML = (vide ? '<option value="">— Choisir —</option>' : "") + choix.map((w) => `<option value="${w.id}">${esc(nomPf(w.id))}${comptesDe(w.id).length ? " (sans compte)" : ""}</option>`).join("");
 }
 
 function rendreGrilleCats(selection) {
@@ -2394,7 +2430,7 @@ function rendreGrilleCats(selection) {
 function categoriesRecentes(n = 6) {
   const vus = new Set(), res = [];
   const ops = etat.operations.filter((o) => o.kind === "depense" && o.main_category && !o.credit_id);
-  const miennes = ops.filter((o) => o.created_by === etat.moi?.user_id || o.wallet_id === monPf());
+  const miennes = ops.filter((o) => o.created_by === etat.moi?.user_id || mesPfs().has(o.wallet_id));
   for (const o of [...miennes, ...ops]) {
     const cle = `${o.main_category}\u0000${o.category}`;
     if (vus.has(cle)) continue;
@@ -2578,7 +2614,13 @@ function ouvrirEdition(op = null, modele = null) {
   remplirSelectPf(formOp.wallet_id, { seulementMien: !estAdmin() });
   remplirSelectPf(formOp.to_wallet_id, { vide: true });
   const source = op || modele;
-  if (!op && monPf()) formOp.wallet_id.value = monPf();
+  if (!op && monPf()) {
+    formOp.wallet_id.value = monPf();
+    // Portefeuille divisé en comptes : reprendre le dernier compte utilisé, sinon le premier
+    const comptes = comptesDe(monPf()).filter((w) => w.is_active);
+    const dernier = Number(localStorage.getItem("mz_dernier_compte"));
+    if (comptes.length) formOp.wallet_id.value = (comptes.find((w) => w.id === dernier) || comptes[0]).id;
+  }
   if (source) {
     formOp.kind.value = source.kind;
     if ([...formOp.wallet_id.options].some((x) => x.value === String(source.wallet_id))) formOp.wallet_id.value = source.wallet_id;
@@ -2591,13 +2633,24 @@ function ouvrirEdition(op = null, modele = null) {
   const main = source?.kind === "depense" ? source.main_category : "";
   formOp.main_category.value = main || "";
   rendreGrilleCats(main);
-  majTypeOp(); majSousCategories(); rendrePhotosEdition(); rendreRecents(); rendrePucesSous();
+  majTypeOp(); majSousCategories(); rendrePhotosEdition(); rendreRecents(); rendrePucesSous(); rendreComptes();
   $("#btn-enreg-nouvelle").hidden = !!op;
   dlg.showModal();
   if (!op && !modele) formOp.amount.focus();
 }
 
 $$("input[name=kind]", formOp).forEach((r) => r.addEventListener("change", majTypeOp));
+// Choix du compte (Barid, CIH, Espèce…) quand le portefeuille est divisé
+function rendreComptes() {
+  const zone = $("#choix-compte"), id = Number(formOp.wallet_id.value);
+  const w = pfParId(id), racine = w?.parent_id || id;
+  const comptes = comptesDe(racine).filter((c) => (c.is_active || c.id === id) && [...formOp.wallet_id.options].some((o) => o.value === String(c.id)));
+  zone.hidden = !comptes.length;
+  if (!comptes.length) { zone.innerHTML = ""; return; }
+  zone.innerHTML = `<span class="lib">Depuis quel compte ?</span><div class="choix-compte-liste">${comptes.map((c) => `<button type="button" class="compte-puce" role="radio" aria-checked="${c.id === id}" data-compte="${c.id}"><strong>${esc(c.name)}</strong><small class="num">${court(soldeDe(c.id))}</small></button>`).join("")}</div>`;
+  $$("[data-compte]", zone).forEach((b) => b.addEventListener("click", () => { formOp.wallet_id.value = b.dataset.compte; vibrer(); rendreComptes(); }));
+}
+formOp.wallet_id.addEventListener("change", rendreComptes);
 formOp.category.addEventListener("input", () => $$("#puces-sous [data-sous]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sous === formOp.category.value))));
 formOp.nouvelle_cat.addEventListener("input", majSousCategories);
 $$("[data-fermer]", formOp).forEach((b) => b.addEventListener("click", () => dlg.close()));
@@ -2695,7 +2748,7 @@ $("#btn-supprimer-op").addEventListener("click", () => {
 // ============ Vue : Administration ============
 function vueAdmin() {
   const pid = projetCourant();
-  const optsPf = (sel) => `<option value="">— Aucun —</option>${etat.portefeuilles.map((w) => `<option value="${w.id}" ${w.id === sel ? "selected" : ""}>${esc(w.name)}</option>`).join("")}`;
+  const optsPf = (sel) => `<option value="">— Aucun —</option>${etat.portefeuilles.filter((w) => !w.parent_id || w.id === sel).map((w) => `<option value="${w.id}" ${w.id === sel ? "selected" : ""}>${esc(w.name)}</option>`).join("")}`;
   const liens = etat.projetMembres.filter((x) => x.projet_id === pid);
   const membresProjet = etat.membres.filter((m) => liens.some((x) => x.user_id === m.user_id)).map((m) => ({ ...m, wallet_id: liens.find((x) => x.user_id === m.user_id).wallet_id }));
   const autres = etat.membres.filter((m) => !liens.some((x) => x.user_id === m.user_id));
@@ -2747,9 +2800,9 @@ function vueAdmin() {
       <h2 style="margin-bottom:.6rem">Portefeuilles · ${esc(nomProjet())}</h2>
       <div class="table-wrap"><table>
         <thead><tr><th>Nom</th><th class="montant">Solde</th><th>Actif</th><th></th></tr></thead>
-        <tbody>${etat.portefeuilles.map((w) => `
+        <tbody>${ordrePf(etat.portefeuilles).map((w) => `
           <tr data-wallet="${w.id}">
-            <td><input name="name" value="${esc(w.name)}" aria-label="Nom du portefeuille"></td>
+            <td>${w.parent_id ? `<small class="aide">Compte de ${esc(nomPf(w.parent_id))}</small>` : ""}<input name="name" value="${esc(w.name)}" aria-label="Nom du portefeuille"></td>
             <td class="montant num">${court(etat.soldes.find((s) => s.id === w.id)?.balance)}</td>
             <td><input type="checkbox" name="is_active" ${w.is_active ? "checked" : ""} aria-label="Actif" style="width:22px;min-height:22px"></td>
             <td><button class="btn btn-petit" data-act="pf" type="button">OK</button></td>
