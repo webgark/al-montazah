@@ -369,6 +369,10 @@ dialog{color:var(--texte)}
 .pf-oeil{position:absolute;right:.6rem;bottom:.6rem;z-index:2;width:44px;height:44px;display:grid;place-items:center;border:none;border-radius:12px;background:rgba(255,255,255,.16);color:#fff;cursor:pointer}
 .pf-oeil:hover{background:rgba(255,255,255,.28)}
 .pf-oeil:focus-visible{outline:3px solid #fff}
+.pf-suppr{position:absolute;right:.6rem;top:.6rem;z-index:2;width:44px;height:44px;display:grid;place-items:center;border:none;border-radius:12px;background:rgba(255,255,255,.16);color:#fff;cursor:pointer}
+.pf-suppr:hover{background:rgba(220,38,38,.75)}
+.pf-suppr:focus-visible{outline:3px solid #fff}
+.pf-suppr ~ .pf-lien .pf-haut{padding-right:3.2rem}
 .pf-carte .pf-bas{padding-right:3.2rem}
 .pf-carte.exclu .pf-montant{text-decoration:line-through;text-decoration-thickness:3px;opacity:.85}
 .lien-apk{display:block;text-align:center;margin-top:1rem;font-weight:700;color:var(--primaire);min-height:44px;line-height:44px}
