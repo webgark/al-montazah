@@ -148,6 +148,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nf = new Intl.NumberFormat("fr-MA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nf0 = new Intl.NumberFormat("fr-MA", { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 const mad = (n) => `${nf.format(Number(n) || 0)} ${DEVISE}`;
 const court = (n) => nf0.format(Math.round(Number(n) || 0));
 const fDateHeure = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -157,7 +158,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612201958"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612202007"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !op.pret_id && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 // Dupliquer = créer une nouvelle opération : il faut pouvoir saisir (admin ou membre avec portefeuille)
@@ -547,6 +548,17 @@ function squelette() {
   </div>`;
 }
 
+// En-tête : le bouton « Projet » glisse sous le haut de l'écran pendant le défilement (plus de place pour les opérations)
+(() => {
+  let defile = false, prevu = false;
+  const maj = () => {
+    prevu = false;
+    const d = scrollY > (defile ? 24 : 48);
+    if (d !== defile) { defile = d; document.querySelector(".barre-app")?.classList.toggle("defile", d); }
+  };
+  addEventListener("scroll", () => { if (!prevu) { prevu = true; requestAnimationFrame(maj); } }, { passive: true });
+})();
+
 // Tirer vers le bas pour actualiser
 (() => {
   let y0 = null, dy = 0, actif = false;
@@ -632,7 +644,7 @@ async function charger() {
     photos.forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
     etat.horsLigne = false;
     cacheEcrire(`donnees-${etat.moi.user_id}`, { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, membres: etat.membres, photos: photos, exclus: [...etat.pfExclus], terrains: etat.terrains, credits: etat.credits, echeances: etat.echeances, financements: etat.financements, prets: etat.prets, catIcones: etat.catIcones, projets: etat.projets, projetMembres: etat.projetMembres, le: Date.now() });
-    $("#sous-titre").textContent = `${etat.moi.display_name || identifiant(etat.moi)}${monPf() ? " · " + nomPf(monPf()) : ""}${estAdmin() ? " · Admin" : ""}`;
+    $("#sous-titre").textContent = sousTitre();
   } catch (e) {
     const snap = estErreurReseau(e) ? await cacheLire(`donnees-${etat.moi.user_id}`) : null;
     if (!snap) { toast(estErreurReseau(e) ? "Pas de connexion internet" : erreur(e)); }
@@ -653,6 +665,12 @@ async function charger() {
   await appliquerFile();
   filtrerProjet();
   majEtatSync();
+}
+
+// « Sanae · Admin » : le portefeuille n'est répété que s'il porte un autre nom que la personne
+function sousTitre() {
+  const nom = etat.moi.display_name || identifiant(etat.moi), pf = monPf() ? nomPf(monPf()) : "";
+  return [nom, pf && normaliser(pf) !== normaliser(nom) ? `Portefeuille ${pf}` : "", estAdmin() ? "Admin" : ""].filter(Boolean).join(" · ");
 }
 
 // ============ Navigation ============
@@ -796,8 +814,8 @@ function barrePeriode() {
   const { du, au } = etat.periode;
   const choisi = Object.entries(RACCOURCIS_PERIODE).find(([, [, f]]) => { const [a, b] = f().map(isoJour); return a === du && b === au; })?.[0] || "";
   return `<div class="periode${periodeActive() ? " active" : ""}" role="group" aria-label="Choisir une période">
-    <label><span>Du</span><input type="date" data-periode="du" value="${esc(du)}" ${au ? `max="${esc(au)}"` : ""} aria-label="Du"></label>
-    <label><span>au</span><input type="date" data-periode="au" value="${esc(au)}" ${du ? `min="${esc(du)}"` : ""} aria-label="Au"></label>
+    <label><span>Du</span><span class="periode-champ"><input type="date" data-periode="du" value="${esc(du)}" ${au ? `max="${esc(au)}"` : ""} aria-label="Du"${du ? "" : ' class="vide"'}>${du ? "" : '<em aria-hidden="true">début</em>'}</span></label>
+    <label><span>au</span><span class="periode-champ"><input type="date" data-periode="au" value="${esc(au)}" ${du ? `min="${esc(du)}"` : ""} aria-label="Au"${au ? "" : ' class="vide"'}>${au ? "" : '<em aria-hidden="true">aujourd\'hui</em>'}</span></label>
     <label class="periode-rac" title="Périodes rapides">${icone("i-chev")}<select data-periode-rac aria-label="Périodes rapides">
       <option value="">Périodes…</option>${Object.entries(RACCOURCIS_PERIODE).map(([k, [lib]]) => `<option value="${k}" ${k === choisi ? "selected" : ""}>${lib}</option>`).join("")}
     </select></label>
@@ -917,8 +935,9 @@ function vueStats() {
   const evol = (v, p) => {
     if (periode && !precDebut) return "";
     if (!p) return v ? (periode ? "Nouveau sur la période" : "Nouveau ce mois") : "";
-    const pct = ((v - p) / p) * 100;
-    return `<span class="${pct > 0 ? "evol-hausse" : "evol-baisse"}">${pct > 0 ? "+" : ""}${pct.toFixed(0)} %</span> ${vsP}`;
+    const pct = Math.round(((v - p) / p) * 100);
+    if (!pct) return `<span class="evol-stable">=</span> ${vsP}`;
+    return `<span class="${pct > 0 ? "evol-hausse" : "evol-baisse"}">${pct > 0 ? "+" : "−"}${Math.abs(pct)} %</span> ${vsP}`;
   };
 
   $("#vue").innerHTML = `
@@ -948,7 +967,7 @@ function vueStats() {
               <div class="corps">
                 <div class="haut"><span>${esc(k)}</span><span class="num">${mad(v)}</span></div>
                 <div class="piste"><div class="rempli" style="width:${(v / (total || 1)) * 100}%;background:${styleMain(k)[1]}"></div></div>
-                <div class="bas"><span>${((v / (total || 1)) * 100).toFixed(1)} % ${nomP}</span><span>${evol(v, catsPrec[k] || 0)}</span></div>
+                <div class="bas"><span>${nf1.format((v / (total || 1)) * 100)} % ${nomP}</span><span>${evol(v, catsPrec[k] || 0)}</span></div>
               </div>
             </div>`).join("") || `<p class="vide">${icone("i-chart")}${periode ? "Aucune dépense sur cette période." : "Aucune dépense ce mois-ci."}</p>`}
         </div>
@@ -1008,7 +1027,7 @@ function vueBord() {
       <div class="carte-tete"><h2>Budget du projet</h2>${estAdmin() ? `<button class="btn btn-petit" type="button" id="bd-budget">${icone("i-edit")}Modifier</button>` : ""}</div>
       <div class="bord-reste"><span>${reste >= 0 ? "Reste" : "Dépassement"}</span><strong class="num ${reste >= 0 ? "" : "neg"}">${nf.format(Math.abs(reste))} <small>${DEVISE}</small></strong></div>
       <div class="piste bord-piste" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(util))}" aria-label="Budget utilisé"><div class="rempli" style="width:${Math.min(100, util)}%;background:${coulBudget}"></div></div>
-      <div class="bord-ligne"><span>Dépensé <strong class="num">${court(totalTout)}</strong></span><span><strong style="color:${coulBudget}">${util.toFixed(util < 10 ? 1 : 0)} %</strong> utilisé</span><span>Budget <strong class="num">${court(budget)}</strong></span></div>
+      <div class="bord-ligne"><span>Dépensé <strong class="num">${court(totalTout)}</strong></span><span><strong style="color:${coulBudget}">${util < 10 ? nf1.format(util) : Math.round(util)} %</strong> utilisé</span><span>Budget <strong class="num">${court(budget)}</strong></span></div>
     </section>`
     : estAdmin() ? `<section class="carte bord-budget bord-sans"><p class="aide">Aucun budget défini pour ${esc(nomProjet())}. Fixez-en un pour voir ce qui reste.</p><button class="btn btn-petit btn-principal" type="button" id="bd-budget">${icone("i-plus")}Définir un budget</button></section>` : "";
 

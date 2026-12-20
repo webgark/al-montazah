@@ -628,3 +628,30 @@ tr[data-wallet] select[name=proprietaire]{min-width:8rem}
 .ico-rond .ic{width:20px;height:20px}
 .ico-nom{text-align:center;line-height:1.15;overflow-wrap:anywhere}
 .ico-vide{text-align:center;margin:0}
+
+/* ===== Confort d'utilisation (mobile) ===== */
+/* Zones tactiles d'au moins 44 px */
+.pilule{min-height:44px}
+.pilule-petite{min-height:40px}
+.carte-tete>a{display:inline-flex;align-items:center;min-height:44px;padding:0 .5rem;margin:-.6rem -.5rem;font-weight:700}
+.recherche-aide{display:flex;flex-wrap:wrap;align-items:center;gap:.1rem .2rem}
+.recherche-aide button{min-height:36px;padding:0 .55rem;border-radius:999px;background:var(--primaire-f)}
+/* Barre de période : plus haute, textes en français quand la date est vide */
+.periode{min-height:46px;padding:.2rem .25rem .2rem .8rem}
+.periode-champ{position:relative;display:flex;flex:1;min-width:0}
+.periode input[type=date]{min-height:40px}
+.periode input.vide::-webkit-datetime-edit{color:transparent}
+.periode-champ em{position:absolute;left:.2rem;top:50%;transform:translateY(-50%);font-style:normal;font-weight:600;color:var(--doux);pointer-events:none;white-space:nowrap}
+.periode .periode-rac,.periode-x{width:38px;height:38px}
+/* Textes trop petits */
+.nav-bas a,.nav-bas button{font-size:.75rem}
+.op-mt small{font-size:.75rem}
+.evol-stable{font-weight:700;color:var(--doux)}
+/* En-tête : le bouton Projet sort de l'écran au défilement, le titre reste visible */
+@media (max-width:1023px){
+  .barre-app:has(#btn-projet:not([hidden])){top:calc(-.8rem - 44px)}
+  .barre-app .barre-actions{align-self:flex-end;margin-bottom:.35rem}
+  .barre-app .btn-projet{transition:opacity .2s,background .2s}
+  .barre-app.defile .btn-projet{opacity:0;pointer-events:none}
+  .barre-app.defile{box-shadow:0 6px 18px rgba(0,0,0,.14)}
+}
