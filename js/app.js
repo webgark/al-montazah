@@ -61,46 +61,72 @@ function styleCat(op) {
   if (op.kind === "retrait") return ["c-retrait", "#9a5b00"];
   return styleMain(op.main_category);
 }
-// Pour une nouvelle catégorie : l'icône est devinée à partir de son nom (puis de ses sous-catégories)
+// Catalogue des icônes de catégorie : [icône, couleur, nom affiché, mots-clés (fr, darija, arabe)].
+// Sert à deviner l'icône d'une nouvelle catégorie et à la chercher dans le sélecteur d'icônes.
 const DEVINE_CAT = [
-  ["c-carburant", "#c2410c", "essence carburant gasoil gazoil diesel benzine mazout بنزين ليصانص"],
-  ["c-cafe", "#92400e", "cafe café qahwa 9hawi 9ahwa قهوة"],
-  ["c-couverts", "#ea580c", "restaurant resto snack repas dejeuner diner pizza tacos ماكلة_برا"],
-  ["c-panier", "#15803d", "alimentation aliment course epicerie souk marche supermarche nourriture makla mekla 5odra khodra legume fruit viande poisson pain حانوت ماكلة خضرة سوق لحم"],
-  ["c-avion", "#0284c7", "voyage vacance avion hotel safar billet سفر"],
-  ["c-voiture", "#c2410c", "transport voiture moto taxi bus tram train parking peage auto tomobil tonobil طوموبيل موطور"],
-  ["c-electricite", "#ca8a04", "electricite lumiere daw ضو كهرباء"],
-  ["c-eau", "#0284c7", "eau lma= plomberie الما"],
-  ["c-telephone", "#1c5fb4", "telephone recharge internet mobile wifi abonnement fibre forfait netflix spotify youtube tilifon تليفون"],
-  ["c-ordinateur", "#334155", "ordinateur informatique pc= laptop logiciel"],
-  ["c-vetement", "#a21caf", "vetement habit chaussure lbass lbas mode لباس حوايج"],
-  ["c-beaute", "#be185d", "coiffeur hammam beaute cosmetique parfum coiffure حجامة حمام"],
-  ["c-sante", "#dc2626", "sante medecin pharmacie docteur hopital clinique dentiste analyse radio dwa tbib medicament دوا طبيب صحة"],
-  ["c-ecole", "#4f46e5", "ecole etude formation cours universite livre scolaire education 9raya qraya قراية مدرسة"],
-  ["c-cadeau", "#db2777", "cadeau hdiya mariage anniversaire fete عرس هدية"],
-  ["c-famille", "#db2777", "famille enfant bebe parent wlad drari عائلة ولاد"],
-  ["c-sport", "#0f766e", "sport gym foot fitness club رياضة"],
-  ["c-loisirs", "#d97706", "loisir sortie cinema jeu divertissement plage nzaha نزاهة"],
-  ["c-dons", "#0e7490", "dons donation sadaqa sada9a zakat religion mosquee aid= omra hajj صدقة زكاة عيد"],
-  ["c-animal", "#65a30d", "animal chat= chats chien veterinaire oiseau mouton"],
-  ["c-outils", "#475569", "reparation entretien outil bricolage garage mecanique"],
-  ["c-banque", "#7c3aed", "banque credit pret dette remboursement kridi كريدي"],
-  ["c-argent", "#15803d", "epargne salaire argent cash especes flouss فلوس"],
-  ["c-factures", "#be185d", "facture impot taxe administratif papier dossier vignette"],
-  ["c-maison", "#b45309", "logement loyer maison appartement kra= kira dar= meuble electromenager gaz بوطة كرا دار"],
-  ["c-construction", "#b45309", "construction chantier travaux ciment maconnerie batiment"],
-  ["c-terrain", "#4d7c0f", "terrain ard= ارض"],
-  ["c-gardien", "#3730a3", "securite gardien assurance"],
-  ["c-zellige", "#0f766e", "finition peinture zellige deco"],
-  ["c-aluminium", "#475569", "menuiserie aluminium fenetre porte"],
-].map(([ic, coul, mots]) => [ic, coul, mots.split(" ").map((m) => m.replace(/_/g, " ").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase())]);
+  ["c-carburant", "#c2410c", "Carburant", "essence carburant gasoil gazoil diesel benzine mazout station بنزين ليصانص"],
+  ["c-cafe", "#92400e", "Café", "cafe café qahwa 9hawi 9ahwa atay قهوة اتاي"],
+  ["c-couverts", "#ea580c", "Restaurant", "restaurant resto snack repas dejeuner diner pizza tacos ماكلة_برا"],
+  ["c-panier", "#15803d", "Alimentation", "alimentation aliment course epicerie souk marche supermarche nourriture makla mekla 5odra khodra legume fruit viande poisson pain حانوت ماكلة خضرة سوق لحم"],
+  ["c-avion", "#0284c7", "Voyage", "voyage vacance avion hotel safar billet سفر"],
+  ["c-camion", "#b45309", "Camion & livraison", "camion livraison transport_marchandise demenagement kamyou camio triporteur كاميو"],
+  ["c-velo", "#0f766e", "Vélo & moto", "velo bicyclette trottinette moto scooter biclette بشكليط"],
+  ["c-voiture", "#c2410c", "Voiture & transport", "transport voiture moto taxi bus tram train parking peage auto tomobil tonobil طوموبيل موطور"],
+  ["c-electricite", "#ca8a04", "Électricité", "electricite lumiere daw ضو كهرباء"],
+  ["c-eau", "#0284c7", "Eau", "eau lma= plomberie الما"],
+  ["c-gaz", "#ea580c", "Gaz", "gaz butane bouteille bota بوطة"],
+  ["c-telephone", "#1c5fb4", "Téléphone & internet", "telephone recharge internet mobile wifi abonnement fibre forfait netflix spotify youtube tilifon تليفون"],
+  ["c-ordinateur", "#334155", "Informatique", "ordinateur informatique pc= laptop logiciel"],
+  ["c-vetement", "#a21caf", "Vêtements", "vetement habit chaussure lbass lbas mode لباس حوايج"],
+  ["c-bijou", "#9333ea", "Bijoux", "bijou bijoux or= dhab bague collier montre ذهب"],
+  ["c-beaute", "#be185d", "Beauté", "coiffeur hammam beaute cosmetique parfum coiffure حجامة حمام"],
+  ["c-sante", "#dc2626", "Santé", "sante medecin pharmacie docteur hopital clinique dentiste analyse radio dwa tbib medicament دوا طبيب صحة"],
+  ["c-livre", "#4338ca", "Livres", "livre bibliotheque lecture roman ktab كتاب"],
+  ["c-ecole", "#4f46e5", "École & études", "ecole etude formation cours universite scolaire education 9raya qraya قراية مدرسة"],
+  ["c-cadeau", "#db2777", "Cadeaux & fêtes", "cadeau hdiya mariage anniversaire fete عرس هدية"],
+  ["c-bebe", "#ec4899", "Bébé", "bebe biberon couche lait_bebe tfal طفل"],
+  ["c-famille", "#db2777", "Famille & enfants", "famille enfant parent wlad drari عائلة ولاد"],
+  ["c-sport", "#0f766e", "Sport", "sport gym foot fitness club رياضة"],
+  ["c-jeux", "#7c3aed", "Jeux", "jeu jeux jouet game gaming console playstation ps4 ps5 xbox nintendo manette la3b l3ab pubg fifa لعب العاب"],
+  ["c-musique", "#c026d3", "Musique", "musique concert chanson instrument mousi9a موسيقى"],
+  ["c-film", "#be123c", "Cinéma & films", "cinema film serie television tele"],
+  ["c-photo", "#0369a1", "Photo", "photo appareil camera photographe tswira تصويرة"],
+  ["c-loisirs", "#d97706", "Loisirs", "loisir sortie divertissement plage nzaha نزاهة"],
+  ["c-mosquee", "#0e7490", "Mosquée", "mosquee jame3 msjid masjid مسجد جامع"],
+  ["c-dons", "#0e7490", "Religion & dons", "dons donation sadaqa sada9a zakat religion aid= omra hajj صدقة زكاة عيد"],
+  ["c-animal", "#65a30d", "Animaux", "animal chat= chats chien veterinaire oiseau mouton"],
+  ["c-jardin", "#4d7c0f", "Jardin & plantes", "jardin plante fleur arbre jnan arrosage جنان"],
+  ["c-menage", "#0891b2", "Ménage", "menage nettoyage produit_menager lessive savon tnqiya تنقية"],
+  ["c-cigarette", "#57534e", "Tabac", "tabac cigarette garo garro كارو"],
+  ["c-outils", "#475569", "Outils & réparations", "reparation entretien outil bricolage garage mecanique"],
+  ["c-banque", "#7c3aed", "Banque & crédit", "banque credit pret dette remboursement kridi كريدي"],
+  ["c-argent", "#15803d", "Argent & épargne", "epargne salaire argent cash especes flouss فلوس"],
+  ["c-factures", "#be185d", "Factures", "facture impot taxe administratif papier dossier vignette"],
+  ["c-cle", "#a16207", "Location", "location louer cle"],
+  ["c-meuble", "#92400e", "Meubles", "meuble canape salon lit= electromenager"],
+  ["c-maison", "#b45309", "Logement", "logement loyer maison appartement kra= kira dar= كرا دار"],
+  ["c-construction", "#b45309", "Construction", "construction chantier travaux ciment maconnerie batiment"],
+  ["c-fer", "#57534e", "Fer & ferraille", "fer ferraille acier hdid حديد"],
+  ["c-terrain", "#4d7c0f", "Terrain", "terrain ard= ارض"],
+  ["c-gardien", "#3730a3", "Sécurité", "securite gardien assurance"],
+  ["c-zellige", "#0f766e", "Finitions", "finition peinture zellige deco"],
+  ["c-aluminium", "#475569", "Menuiserie", "menuiserie aluminium fenetre porte"],
+  ["c-divers", "#6b7280", "Divers", "divers autre"],
+].map(([ic, coul, nom, mots]) => [ic, coul, mots.split(" ").map((m) => m.replace(/_/g, " ").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()), nom]);
+const COULEUR_ICONE = Object.fromEntries(DEVINE_CAT.map(([ic, coul]) => [ic, coul]));
 function devinerStyle(texte) {
   const t = " " + String(texte || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9؀-ۿ]+/g, " ") + " ";
   const a = (m) => m.endsWith("=") ? [" " + m.slice(0, -1) + " ", " ال" + m.slice(0, -1) + " "] : [" " + m, " ال" + m];
-  for (const [ic, coul, mots] of DEVINE_CAT) if (mots.some((m) => a(m).some((x) => t.includes(x)))) return [ic, coul];
+  for (const [ic, coul, mots] of DEVINE_CAT) if (ic !== "c-divers" && mots.some((m) => a(m).some((x) => t.includes(x)))) return [ic, coul];
   return null;
 }
+// Icône choisie par l'administrateur pour une catégorie principale du projet courant
+const iconeChoisie = (main) => {
+  try { return (etat.catIcones || []).find((r) => r.main === main && (r.projet_id ?? 1) === projetCourant())?.icone || null; } catch { return null; }
+};
 function styleMain(main) {
+  const choisie = iconeChoisie(main);
+  if (choisie && COULEUR_ICONE[choisie]) return [choisie, COULEUR_ICONE[choisie]];
   if (STYLE_CAT[main]) return STYLE_CAT[main];
   let st = devinerStyle(main);
   if (!st) {
@@ -131,7 +157,7 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612201928"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612201958"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !op.pret_id && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 // Dupliquer = créer une nouvelle opération : il faut pouvoir saisir (admin ou membre avec portefeuille)
@@ -580,7 +606,7 @@ async function charger() {
       chargerTout("transaction_photos", "id,transaction_id,path", null),
     ]);
     for (const r of [pf, soldes, cats, membres]) if (r.error) throw r.error;
-    const [terr, cre, ech, fin, proj, pm, prt] = await Promise.all([
+    const [terr, cre, ech, fin, proj, pm, prt, ico] = await Promise.all([
       sb.from("terrains").select("*").order("id"),
       sb.from("credits").select("*").order("id"),
       sb.from("credit_echeances").select("credit_id,n,date_echeance,mensualite,capital,interets,tva,assurance,capital_restant,statut").order("credit_id").order("n"),
@@ -588,7 +614,9 @@ async function charger() {
       sb.from("projets").select("*").order("id"),
       sb.from("projet_membres").select("*"),
       sb.from("prets").select("*").order("id"),
+      sb.from("categorie_icones").select("projet_id,main,icone"),
     ]);
+    etat.catIcones = ico.data || [];
     etat.projetMembres = pm.data || [];
     etat.prets = prt.data || [];
     etat.projets = proj.data?.length ? proj.data : [{ id: 1, nom: "Al Montazah" }];
@@ -603,7 +631,7 @@ async function charger() {
     etat.photos = new Map();
     photos.forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
     etat.horsLigne = false;
-    cacheEcrire(`donnees-${etat.moi.user_id}`, { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, membres: etat.membres, photos: photos, exclus: [...etat.pfExclus], terrains: etat.terrains, credits: etat.credits, echeances: etat.echeances, financements: etat.financements, prets: etat.prets, projets: etat.projets, projetMembres: etat.projetMembres, le: Date.now() });
+    cacheEcrire(`donnees-${etat.moi.user_id}`, { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, membres: etat.membres, photos: photos, exclus: [...etat.pfExclus], terrains: etat.terrains, credits: etat.credits, echeances: etat.echeances, financements: etat.financements, prets: etat.prets, catIcones: etat.catIcones, projets: etat.projets, projetMembres: etat.projetMembres, le: Date.now() });
     $("#sous-titre").textContent = `${etat.moi.display_name || identifiant(etat.moi)}${monPf() ? " · " + nomPf(monPf()) : ""}${estAdmin() ? " · Admin" : ""}`;
   } catch (e) {
     const snap = estErreurReseau(e) ? await cacheLire(`donnees-${etat.moi.user_id}`) : null;
@@ -616,6 +644,7 @@ async function charger() {
       etat.projets = snap.projets || [{ id: 1, nom: "Al Montazah" }];
       etat.projetMembres = snap.projetMembres || [];
       etat.prets = snap.prets || [];
+      etat.catIcones = snap.catIcones || [];
       etat.photos = new Map();
       (snap.photos || []).forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
       $("#sous-titre").textContent = `${etat.moi.display_name || identifiant(etat.moi)} · hors ligne`;
@@ -1457,7 +1486,7 @@ function vueCategories() {
           <div class="cat-actions">
             <button class="pilule pilule-pleine" type="button" data-voir-main="${esc(b.m)}" ${periodeAttr} ${b.n ? "" : "disabled"}>Voir les ${b.n} opérations</button>
             ${admin ? `<button class="pilule" type="button" data-ajout-sous="${esc(b.m)}">${icone("i-plus")}Sous-catégorie</button>
-            <button class="pilule" type="button" data-renommer-main="${esc(b.m)}">${icone("i-edit")}Renommer</button>
+            <button class="pilule" type="button" data-renommer-main="${esc(b.m)}">${icone("i-edit")}Modifier</button>
             ${!nbToutes(b.m) ? `<button class="pilule pilule-danger" type="button" data-suppr-main="${esc(b.m)}">${icone("i-trash")}Supprimer</button>` : ""}` : ""}
           </div>
         </details>`;
@@ -1489,6 +1518,7 @@ async function supprimerCat(main, sous) {
   if (sous !== undefined) q = q.eq("name", sous);
   const { error } = await q;
   if (error) return toast(erreur(error));
+  if (sous === undefined) await sb.from("categorie_icones").delete().eq("projet_id", projetCourant()).eq("main", main);
   toast(sous ? "Sous-catégorie supprimée" : "Catégorie supprimée");
   await rafraichir();
 }
@@ -1498,7 +1528,13 @@ function ouvrirEditionCat({ main = "", sous, renommer = false }) {
   let dlg = $("#dlg-cat");
   if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "dlg-cat"; dlg.className = "feuille"; dlg.setAttribute("aria-labelledby", "cat-titre"); document.body.append(dlg); }
   const mode = !renommer ? "ajout" : sous !== undefined ? "sous" : "main";
-  const titre = { ajout: main ? "Nouvelle sous-catégorie" : "Nouvelle catégorie", sous: "Modifier la sous-catégorie", main: "Renommer la catégorie" }[mode];
+  const titre = { ajout: main ? "Nouvelle sous-catégorie" : "Nouvelle catégorie", sous: "Modifier la sous-catégorie", main: "Modifier la catégorie" }[mode];
+  // Choix de l'icône : nouvelle catégorie principale ou modification d'une catégorie principale
+  const avecIcone = (mode === "ajout" && !main) || mode === "main";
+  const existantes = principalesDepense();
+  const iconeDe = (nom) => existantes.includes(nom) ? styleMain(nom)[0] : devinerStyle(nom)?.[0] || "c-divers";
+  const iconeAvant = mode === "main" ? styleMain(main)[0] : null;
+  let choix = mode === "main" ? iconeAvant : "c-divers", manuel = false;
   const n = mode === "sous" ? etat.operations.filter((o) => o.main_category === main && o.category === sous).length
     : mode === "main" ? etat.operations.filter((o) => o.main_category === main).length : 0;
   dlg.innerHTML = `<form method="dialog" id="form-cat">
@@ -1506,13 +1542,44 @@ function ouvrirEditionCat({ main = "", sous, renommer = false }) {
     <div class="feuille-corps pile">
       <label class="champ">Catégorie principale<input name="main" list="dl-main" required value="${esc(main)}" autocomplete="off"></label>
       ${mode !== "main" ? `<label class="champ">Sous-catégorie<input name="name" required value="${esc(sous ?? "")}" autocomplete="off"></label>` : ""}
-      <datalist id="dl-main">${principalesDepense().map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
+      ${avecIcone ? `<div class="champ ico-champ"><span>Icône</span>
+        <label class="cat-recherche">${icone("i-search")}<input id="ico-q" type="search" placeholder="Chercher une icône (ex : jeux, café…)" autocomplete="off" dir="auto" aria-label="Chercher une icône"></label>
+        <div class="ico-grille" role="radiogroup" aria-label="Icône">${DEVINE_CAT.map(([ic, coul, , nom]) => `<button type="button" class="ico-btn" role="radio" aria-checked="false" data-ic="${ic}" style="--c:${coul}" title="${esc(nom)}"><span class="ico-rond">${icone(ic)}</span><span class="ico-nom">${esc(nom)}</span></button>`).join("")}</div>
+        <p class="aide ico-vide" hidden>Aucune icône trouvée. Essayez un autre mot.</p></div>` : ""}
+      <datalist id="dl-main">${existantes.map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
       ${mode === "sous" ? `<p class="aide">Pour déplacer cette sous-catégorie, choisissez une autre catégorie principale. ${n > 1 ? `Ses ${n} opérations suivront.` : n === 1 ? "Son opération suivra." : ""}</p>` : ""}
       ${mode === "main" ? `<p class="aide">Les ${n} opérations de cette catégorie seront mises à jour.</p>` : ""}
     </div>
     <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Annuler</button>
       <button class="btn btn-principal" type="submit">Enregistrer</button></div></form>`;
   $$("[data-fermer]", dlg).forEach((b) => b.addEventListener("click", () => dlg.close()));
+  const marquer = (defiler) => {
+    $$(".ico-btn", dlg).forEach((b) => b.setAttribute("aria-checked", String(b.dataset.ic === choix)));
+    if (defiler) $(`.ico-btn[data-ic="${choix}"]`, dlg)?.scrollIntoView({ block: "nearest" });
+  };
+  if (avecIcone) {
+    const champMain = $("[name=main]", dlg);
+    if (mode === "ajout") choix = iconeDe(champMain.value.trim());
+    marquer(true);
+    // Tant que l'icône n'a pas été choisie à la main, elle suit le nom tapé
+    champMain.addEventListener("input", () => { if (!manuel) { choix = iconeDe(champMain.value.trim()); marquer(true); } });
+    $$(".ico-btn", dlg).forEach((b) => b.addEventListener("click", () => { choix = b.dataset.ic; manuel = true; marquer(false); }));
+    const q = $("#ico-q", dlg);
+    q.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $(".ico-btn:not([hidden])", dlg)?.click(); } });
+    q.addEventListener("input", () => {
+      const t = plat(q.value).trim();
+      let n = 0;
+      for (const [ic, , mots, nom] of DEVINE_CAT) {
+        const ok = !t || plat(nom).includes(t) || mots.some((m) => m.replace(/=$/, "").includes(t));
+        $(`.ico-btn[data-ic="${ic}"]`, dlg).hidden = !ok; if (ok) n++;
+      }
+      $(".ico-vide", dlg).hidden = n > 0;
+    });
+  }
+  const enregistrerIcone = async (nom) => {
+    const r = await sb.from("categorie_icones").upsert({ projet_id: projetCourant(), main: nom, icone: choix }, { onConflict: "projet_id,main" });
+    if (r.error) throw r.error;
+  };
   $("#form-cat", dlg).addEventListener("submit", async (e) => {
     e.preventDefault();
     const nm = e.target.elements.main.value.trim(), ns = e.target.elements.namedItem("name")?.value.trim();
@@ -1521,6 +1588,8 @@ function ouvrirEditionCat({ main = "", sous, renommer = false }) {
       if (mode === "ajout") {
         const { error } = await sb.from("categories").insert({ projet_id: projetCourant(), main: nm, name: ns });
         if (error && error.code !== "23505") throw error;
+        // Une catégorie déjà existante garde son icône, sauf si on en a choisi une autre
+        if (avecIcone && (manuel || !existantes.includes(nm))) await enregistrerIcone(nm);
         toast("Catégorie ajoutée");
       } else if (mode === "sous") {
         if (nm === main && ns === sous) { dlg.close(); return; }
@@ -1532,13 +1601,18 @@ function ouvrirEditionCat({ main = "", sous, renommer = false }) {
         if (r.error) throw r.error;
         toast("Sous-catégorie modifiée");
       } else {
-        if (nm === main) { dlg.close(); return; }
+        if (nm === main) {
+          if (choix !== iconeAvant) { await enregistrerIcone(nm); toast("Icône modifiée"); await rafraichir(); }
+          dlg.close(); return;
+        }
         let r = await sb.from("transactions").update({ main_category: nm }).in("wallet_id", idsPf()).eq("main_category", main);
         if (r.error) throw r.error;
         const noms = etat.categories.filter((c) => c.main === main).map((c) => ({ projet_id: projetCourant(), main: nm, name: c.name }));
         if (noms.length) { r = await sb.from("categories").upsert(noms, { onConflict: "projet_id,main,name", ignoreDuplicates: true }); if (r.error) throw r.error; }
         r = await sb.from("categories").delete().eq("projet_id", projetCourant()).eq("main", main);
         if (r.error) throw r.error;
+        await enregistrerIcone(nm);
+        await sb.from("categorie_icones").delete().eq("projet_id", projetCourant()).eq("main", main);
         etat.catOuvertes?.delete(main); etat.catOuvertes?.add(nm);
         toast("Catégorie renommée");
       }
