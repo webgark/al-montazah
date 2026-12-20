@@ -55,6 +55,7 @@ const GRADIENTS = [
 ];
 
 function styleCat(op) {
+  if (op.pret_id) return op.kind === "entree" ? ["c-pret-retour", "#0f7d45"] : ["c-pret", "#c2410c"];
   if (op.kind === "entree") return ["c-entree", "#0f7d45"];
   if (op.kind === "transfert") return ["c-transfert", "#1c5fb4"];
   if (op.kind === "retrait") return ["c-retrait", "#9a5b00"];
@@ -130,11 +131,11 @@ const fMoisAn = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric
 const fMoisCourt = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const nomPf = (id) => etat.portefeuilles.find((w) => w.id === id)?.name ?? "—";
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612152005"; // doit être identique à version.json et aux ?v= de index.html
+const VERSION = "202612201928"; // doit être identique à version.json et aux ?v= de index.html
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
-const peutModifier = (op) => !op.enAttente && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
+const peutModifier = (op) => !op.enAttente && !op.pret_id && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 // Dupliquer = créer une nouvelle opération : il faut pouvoir saisir (admin ou membre avec portefeuille)
-const peutDupliquer = (op) => (estAdmin() || !!monPf()) && !(op.credit_id && !estAdmin());
+const peutDupliquer = (op) => (estAdmin() || !!monPf()) && !op.pret_id && !(op.credit_id && !estAdmin());
 const peutModifierBase = (op) => estAdmin() || (!!monPf() && op.wallet_id === monPf());
 // ============ Projets ============
 const projetCourant = () => {
@@ -175,7 +176,7 @@ function monPf() {
 const idsPf = () => etat.portefeuilles.map((w) => w.id);
 // Garde toutes les données, puis n'affiche que celles du projet choisi
 function filtrerProjet() {
-  etat.brut = { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, credits: etat.credits, terrains: etat.terrains, echeances: etat.echeances, fin: etat.financements };
+  etat.brut = { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, credits: etat.credits, terrains: etat.terrains, echeances: etat.echeances, fin: etat.financements, prets: etat.prets || [] };
   appliquerProjet();
 }
 function appliquerProjet() {
@@ -186,6 +187,7 @@ function appliquerProjet() {
   etat.categories = b.cats.filter((c) => (c.projet_id ?? 1) === pid);
   etat.operations = b.ops.filter((o) => ids.has(o.wallet_id));
   etat.credits = b.credits.filter((c) => ids.has(c.wallet_id));
+  etat.prets = b.prets.filter((p) => ids.has(p.wallet_id));
   const cids = new Set(etat.credits.map((c) => c.id));
   etat.echeances = b.echeances.filter((e) => cids.has(e.credit_id));
   etat.terrains = b.terrains.filter((x) => (x.projet_id ?? 1) === pid);
@@ -578,15 +580,17 @@ async function charger() {
       chargerTout("transaction_photos", "id,transaction_id,path", null),
     ]);
     for (const r of [pf, soldes, cats, membres]) if (r.error) throw r.error;
-    const [terr, cre, ech, fin, proj, pm] = await Promise.all([
+    const [terr, cre, ech, fin, proj, pm, prt] = await Promise.all([
       sb.from("terrains").select("*").order("id"),
       sb.from("credits").select("*").order("id"),
       sb.from("credit_echeances").select("credit_id,n,date_echeance,mensualite,capital,interets,tva,assurance,capital_restant,statut").order("credit_id").order("n"),
       sb.from("terrain_financements").select("*").order("id"),
       sb.from("projets").select("*").order("id"),
       sb.from("projet_membres").select("*"),
+      sb.from("prets").select("*").order("id"),
     ]);
     etat.projetMembres = pm.data || [];
+    etat.prets = prt.data || [];
     etat.projets = proj.data?.length ? proj.data : [{ id: 1, nom: "Al Montazah" }];
     etat.terrains = terr.data || []; etat.credits = cre.data || []; etat.echeances = ech.data || []; etat.financements = fin.data || [];
     const pref = await sb.from("preferences").select("pf_exclus").eq("user_id", etat.moi.user_id).maybeSingle();
@@ -599,7 +603,7 @@ async function charger() {
     etat.photos = new Map();
     photos.forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
     etat.horsLigne = false;
-    cacheEcrire(`donnees-${etat.moi.user_id}`, { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, membres: etat.membres, photos: photos, exclus: [...etat.pfExclus], terrains: etat.terrains, credits: etat.credits, echeances: etat.echeances, financements: etat.financements, projets: etat.projets, projetMembres: etat.projetMembres, le: Date.now() });
+    cacheEcrire(`donnees-${etat.moi.user_id}`, { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, membres: etat.membres, photos: photos, exclus: [...etat.pfExclus], terrains: etat.terrains, credits: etat.credits, echeances: etat.echeances, financements: etat.financements, prets: etat.prets, projets: etat.projets, projetMembres: etat.projetMembres, le: Date.now() });
     $("#sous-titre").textContent = `${etat.moi.display_name || identifiant(etat.moi)}${monPf() ? " · " + nomPf(monPf()) : ""}${estAdmin() ? " · Admin" : ""}`;
   } catch (e) {
     const snap = estErreurReseau(e) ? await cacheLire(`donnees-${etat.moi.user_id}`) : null;
@@ -611,6 +615,7 @@ async function charger() {
       etat.pfExclus = new Set(snap.exclus || []);
       etat.projets = snap.projets || [{ id: 1, nom: "Al Montazah" }];
       etat.projetMembres = snap.projetMembres || [];
+      etat.prets = snap.prets || [];
       etat.photos = new Map();
       (snap.photos || []).forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
       $("#sous-titre").textContent = `${etat.moi.display_name || identifiant(etat.moi)} · hors ligne`;
@@ -630,6 +635,7 @@ const ROUTES = {
   operations: { titre: "Recherche", ic: "i-search", vue: () => vueOperations() },
   categories: { titre: "Catégories", ic: "i-tags", vue: () => vueCategories() },
   credits: { titre: "Crédits", ic: "c-banque", vue: () => vueCredits() },
+  prets: { titre: "Prêts accordés", ic: "c-pret", vue: () => vuePrets() },
   contributions: { titre: "Contributions", ic: "i-users", vue: () => vueContributions() },
   projets: { titre: "Projets", ic: "c-construction", vue: () => vueProjets(), admin: true },
   sauvegardes: { titre: "Sauvegardes", ic: "i-download", vue: () => vueSauvegardes(), admin: true },
@@ -641,7 +647,7 @@ const ROUTES = {
 function construireNav() {
   const peutSaisir = estAdmin() || !!monPf();
   const lien = (r) => `<a href="#/${r}" data-route="${r}">${icone(ROUTES[r].ic)}<span>${ROUTES[r].titre}</span></a>`;
-  $("#nav").innerHTML = ["accueil", "bord", "stats", "portefeuilles", "operations", "categories", "credits", "contributions", ...(estAdmin() ? ["projets", "admin"] : []), "compte"].map(lien).join("");
+  $("#nav").innerHTML = ["accueil", "bord", "stats", "portefeuilles", "operations", "categories", "credits", "prets", "contributions", ...(estAdmin() ? ["projets", "admin"] : []), "compte"].map(lien).join("");
   $("#nav-bas").innerHTML = `${lien("accueil")}${lien("stats")}
     ${peutSaisir ? `<button class="fab" type="button" data-nouvelle aria-label="Nouvelle opération">${icone("i-plus")}</button>` : "<span></span>"}
     ${lien("portefeuilles")}${lien("plus")}`;
@@ -653,7 +659,7 @@ function routeur() {
   if (!etat.moi) return;
   let route = location.hash.replace(/^#\/?/, "").split("/")[0] || "accueil";
   if (!ROUTES[route] || (ROUTES[route].admin && !estAdmin())) route = "accueil";
-  const actif = ["bord", "operations", "categories", "credits", "contributions", "projets", "sauvegardes", "admin", "compte"].includes(route) ? "plus" : route;
+  const actif = ["bord", "operations", "categories", "credits", "prets", "contributions", "projets", "sauvegardes", "admin", "compte"].includes(route) ? "plus" : route;
   $$("[data-route]").forEach((a) => {
     const courant = a.closest("#nav-bas") ? a.dataset.route === actif : a.dataset.route === route;
     courant ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
@@ -684,7 +690,8 @@ function pillulesPf(courant, attr) {
 function ligneOp(o, wid) {
   const s = signe(o, wid);
   const nbPhotos = etat.photos.get(o.id)?.length || 0;
-  const titre = o.kind === "transfert" ? `${esc(nomPf(o.wallet_id))} → ${esc(nomPf(o.to_wallet_id))}`
+  const titre = o.pret_id ? (o.kind === "entree" ? `Remboursement de ${esc(o.category)}` : `Prêt à ${esc(o.category)}`)
+    : o.kind === "transfert" ? `${esc(nomPf(o.wallet_id))} → ${esc(nomPf(o.to_wallet_id))}`
     : o.kind === "depense" ? esc(o.category && o.category !== o.main_category ? o.category : o.main_category || "Dépense")
     : o.kind === "entree" && o.category && o.main_category !== "Ajout de solde" ? esc(o.category)
     : TYPES[o.kind];
@@ -1069,11 +1076,12 @@ function vuePortefeuilles() {
         const depMois = etat.operations.filter((o) => estSortie(o) && o.wallet_id === w.id && new Date(o.occurred_at) >= mois).reduce((t, o) => t + Number(o.amount), 0);
         const membres = etat.membres.filter((m) => etat.projetMembres.some((x) => x.projet_id === projetCourant() && x.user_id === m.user_id && x.wallet_id === w.id) || m.proprietaire === w.id).map((m) => m.display_name || identifiant(m).split("@")[0]);
         const exclu = estExclu(w.id);
+        const prete = (etat.prets || []).filter((x) => x.wallet_id === w.id).reduce((t, x) => t + Math.max(0, resumePret(x).reste), 0);
         return `<div class="pf-carte ${w.is_active ? "" : "inactif"} ${exclu ? "exclu" : ""}" style="background:${GRADIENTS[w.id % GRADIENTS.length]}">
           <button class="pf-oeil" type="button" data-oeil="${w.id}" aria-pressed="${exclu}" aria-label="${exclu ? "Compter" : "Ne pas compter"} ${esc(w.name)} dans le total" title="${exclu ? "Compter dans le total" : "Ne pas compter dans le total"}">${icone(exclu ? "i-oeil-barre" : "i-oeil")}</button>
           <button class="pf-lien" type="button" data-pf="${w.id}">
           <div class="pf-haut"><span class="av">${esc(initiales(w.name))}</span><strong>${esc(w.name)}</strong>${w.id === monPf() ? '<span class="badge">Le mien</span>' : !w.is_active ? '<span class="badge">Inactif</span>' : ""}</div>
-          <div><div class="pf-solde num"><span class="pf-montant">${nf.format(solde(w.id))}</span><small>${DEVISE}</small></div><div style="font-size:.8rem;opacity:.85">${exclu ? "Non compté dans le total" : "Solde disponible"}</div></div>
+          <div><div class="pf-solde num"><span class="pf-montant">${nf.format(solde(w.id))}</span><small>${DEVISE}</small></div><div style="font-size:.8rem;opacity:.85">${exclu ? "Non compté dans le total" : "Solde disponible"}${prete > 0 ? ` · ${court(prete)} prêtés` : ""}</div></div>
           <div class="pf-bas"><span>Ce mois : −${court(depMois)}</span><span>${membres.length ? esc(membres.join(", ")) : "Aucun membre"}</span></div>
         </button></div>`;
       }).join("")}
@@ -1211,6 +1219,7 @@ function vuePlus() {
       ${item("#/operations", "i-search", "#1c5fb4", "Recherche et export", "Par montant, note ou catégorie ; export CSV")}
       ${item("#/categories", "i-tags", "#0b7a55", "Catégories", "Catégories et sous-catégories de dépenses")}
       ${item("#/credits", "c-banque", "#7c3aed", "Crédits", "Échéances, capital restant, intérêts payés")}
+      ${item("#/prets", "c-pret", "#c2410c", "Prêts accordés", resumePretsTexte())}
       ${item("#/contributions", "c-entree", "#be123c", "Contributions", "Combien chacun a apporté de sa poche")}
       ${estAdmin() ? item("#/admin", "i-users", "#7c3aed", "Administration", "Membres, accès et portefeuilles") : ""}
       ${estAdmin() ? item("#/sauvegardes", "i-download", "#0e7490", "Sauvegardes", "Copie chaque dimanche, téléchargement en Excel") : ""}
@@ -1566,6 +1575,145 @@ function resumeCredit(c) {
   };
 }
 
+// ============ Vue : Prêts accordés (argent que je prête à quelqu'un) ============
+// Prêter = l'argent sort du portefeuille (retrait) ; remboursement = il y revient (entrée).
+function resumePret(p) {
+  const ops = etat.operations.filter((o) => o.pret_id === p.id && !o.enAttente).sort((a, b) => a.occurred_at.localeCompare(b.occurred_at));
+  const prete = ops.filter((o) => o.kind === "retrait").reduce((t, o) => t + Number(o.amount), 0);
+  const rendu = ops.filter((o) => o.kind === "entree").reduce((t, o) => t + Number(o.amount), 0);
+  return { ops, prete, rendu, reste: Math.round((prete - rendu) * 100) / 100, debut: ops[0]?.occurred_at };
+}
+const peutGererPret = (p) => estAdmin() || (!!monPf() && p.wallet_id === monPf());
+function resumePretsTexte() {
+  const r = (etat.prets || []).map(resumePret).filter((x) => x.reste > 0);
+  return r.length ? `${mad(r.reduce((t, x) => t + x.reste, 0))} à récupérer` : "L'argent que vous prêtez et qu'on vous rend";
+}
+
+function vuePrets() {
+  etat.pretOuvert ??= null;
+  const liste = (etat.prets || []).map((p) => ({ p, r: resumePret(p) })).filter((x) => x.r.ops.length)
+    .sort((a, b) => (b.r.reste > 0) - (a.r.reste > 0) || String(b.r.debut).localeCompare(String(a.r.debut)));
+  const enCours = liste.filter((x) => x.r.reste > 0);
+  const aRecup = enCours.reduce((t, x) => t + x.r.reste, 0);
+  const totPrete = liste.reduce((t, x) => t + x.r.prete, 0), totRendu = liste.reduce((t, x) => t + x.r.rendu, 0);
+  const peutPreter = estAdmin() || !!monPf();
+  const fJ = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+
+  $("#vue").innerHTML = `
+    <section class="credit-hero pret-hero">
+      <div class="credit-hero-haut"><div><p class="lib">À récupérer</p><p class="val num">${mad(aRecup)}</p>
+        <p class="sous">${enCours.length ? `${enCours.length} prêt${enCours.length > 1 ? "s" : ""} en cours` : "Aucun prêt en cours"}</p></div></div>
+      <div class="credit-hero-chiffres">
+        <div><span>Prêté au total</span><strong class="num">${mad(totPrete)}</strong></div>
+        <div><span>Déjà rendu</span><strong class="num">${mad(totRendu)}</strong></div>
+      </div>
+    </section>
+    ${peutPreter ? `<button class="btn btn-principal" type="button" id="pret-ajout" style="align-self:center">${icone("i-plus")}Prêter de l'argent</button>` : ""}
+    ${liste.length ? liste.map(({ p, r }) => {
+      const pct = r.prete ? Math.round((r.rendu / r.prete) * 100) : 0;
+      const gerer = peutGererPret(p), ouvert = etat.pretOuvert === p.id;
+      return `<section class="carte credit pret ${r.reste > 0 ? "" : "solde"}">
+        <div class="credit-tete">
+          ${pastille(r.reste > 0 ? ["c-pret", "#c2410c"] : ["c-pret-retour", "#0f7d45"])}
+          <div class="cat-info"><h2>${esc(p.emprunteur)}</h2>
+            <p class="aide">Depuis <strong>${esc(nomPf(p.wallet_id))}</strong>${r.debut ? ` · le ${fJ.format(new Date(r.debut))}` : ""}</p>
+            ${p.notes ? `<p class="aide" dir="auto">${esc(p.notes)}</p>` : ""}</div>
+          <div class="pret-reste"><span class="aide">${r.reste > 0 ? "Reste" : ""}</span><strong class="num">${r.reste > 0 ? mad(r.reste) : "Soldé"}</strong></div>
+        </div>
+        <div class="credit-ligne-temps" aria-hidden="true"><span style="width:${pct}%"></span></div>
+        <p class="aide" style="margin-top:-.4rem">Prêté ${mad(r.prete)} · rendu ${mad(r.rendu)} (${pct} %)</p>
+        <div class="cat-actions" style="padding:0;border:none">
+          ${gerer && r.reste > 0 ? `<button class="pilule pilule-ok" type="button" data-pret-rendu="${p.id}">${icone("c-pret-retour")}Remboursement reçu</button>` : ""}
+          ${gerer ? `<button class="pilule" type="button" data-pret-encore="${p.id}">${icone("i-plus")}Prêter encore</button>` : ""}
+          <button class="pilule" type="button" data-pret-histo="${p.id}" aria-expanded="${ouvert}">${icone("i-list")}${ouvert ? "Masquer" : "Historique"}</button>
+          ${gerer ? `<button class="pilule pilule-danger" type="button" data-pret-suppr="${p.id}">${icone("i-trash")}Supprimer</button>` : ""}
+        </div>
+        ${ouvert ? `<ul class="pret-histo">${r.ops.map((o) => `<li>
+          <span class="cat-info"><strong>${o.kind === "entree" ? "Rendu" : "Prêté"}</strong><span class="aide">${fJ.format(new Date(o.occurred_at))}${o.notes ? ` · <bdi>${esc(o.notes)}</bdi>` : ""}</span></span>
+          <strong class="num ${o.kind === "entree" ? "pos" : "neg"}">${o.kind === "entree" ? "+" : "−"}${nf.format(o.amount)}</strong>
+          ${gerer ? `<button class="btn-icone" type="button" data-pret-annuler="${o.id}" aria-label="Annuler ce mouvement" title="Annuler">${icone("i-x")}</button>` : ""}</li>`).join("")}</ul>` : ""}
+      </section>`;
+    }).join("") : `<p class="carte aide">Aucun prêt enregistré. Quand vous prêtez de l'argent à quelqu'un, il sort de votre portefeuille ; quand la personne vous le rend, il y revient.</p>`}
+    ${!peutPreter ? `<p class="aide" style="text-align:center">Il faut un portefeuille pour prêter de l'argent.</p>` : ""}`;
+
+  const trouver = (id) => etat.prets.find((x) => x.id === Number(id));
+  $("#pret-ajout")?.addEventListener("click", () => ouvrirPret("nouveau"));
+  $$("[data-pret-encore]").forEach((b) => b.addEventListener("click", () => ouvrirPret("encore", trouver(b.dataset.pretEncore))));
+  $$("[data-pret-rendu]").forEach((b) => b.addEventListener("click", () => ouvrirPret("rendu", trouver(b.dataset.pretRendu))));
+  $$("[data-pret-histo]").forEach((b) => b.addEventListener("click", () => {
+    const id = Number(b.dataset.pretHisto); etat.pretOuvert = etat.pretOuvert === id ? null : id; vuePrets();
+  }));
+  $$("[data-pret-suppr]").forEach((b) => b.addEventListener("click", async () => {
+    const p = trouver(b.dataset.pretSuppr);
+    if (!p || !confirm(`Supprimer le prêt à « ${p.emprunteur} » et toutes ses opérations ? Le solde du portefeuille sera recalculé.`)) return;
+    if (!navigator.onLine) return toast("Connexion internet nécessaire");
+    const { error } = await sb.rpc("mz_supprimer_pret", { p_pret: p.id });
+    if (error) return toast(erreur(error));
+    toast("Prêt supprimé"); await rafraichir();
+  }));
+  $$("[data-pret-annuler]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("Annuler ce mouvement ? Il sera retiré du portefeuille.")) return;
+    if (!navigator.onLine) return toast("Connexion internet nécessaire");
+    const { error } = await sb.rpc("mz_annuler_mouvement_pret", { p_tx: Number(b.dataset.pretAnnuler) });
+    if (error) return toast(erreur(error));
+    toast("Mouvement annulé"); await rafraichir();
+  }));
+  if (etat.pretOuvert) $(`[data-pret-histo="${etat.pretOuvert}"]`)?.scrollIntoView({ block: "center" });
+}
+
+// mode : "nouveau" (prêter à quelqu'un), "encore" (prêter encore à la même personne), "rendu" (remboursement reçu)
+function ouvrirPret(mode, p = null) {
+  let d = $("#dlg-pret");
+  if (!d) { d = document.createElement("dialog"); d.id = "dlg-pret"; d.className = "feuille"; d.setAttribute("aria-labelledby", "pret-titre"); document.body.append(d); }
+  const r = p ? resumePret(p) : null;
+  const auj = isoJour(new Date());
+  const titre = mode === "rendu" ? `Remboursement de ${esc(p.emprunteur)}` : mode === "encore" ? `Prêter encore à ${esc(p.emprunteur)}` : "Prêter de l'argent";
+  const pfs = etat.portefeuilles.filter((w) => w.is_active && (estAdmin() || w.id === monPf()));
+  const noms = [...new Set((etat.prets || []).map((x) => x.emprunteur))].sort((a, b) => a.localeCompare(b, "fr"));
+  d.innerHTML = `<form id="form-pret">
+    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="pret-titre">${titre}</h2><span class="espace-ic"></span></div>
+    <div class="feuille-corps pile">
+      ${mode === "nouveau" ? `<label class="champ">À qui ?<input name="nom" required maxlength="60" placeholder="ex. Youssef" autocomplete="off" list="pret-noms"></label>
+        <datalist id="pret-noms">${noms.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
+        <label class="champ">Depuis le portefeuille<select name="wallet" required>${pfs.map((w) => `<option value="${w.id}" ${w.id === monPf() ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>`
+        : `<p>${mode === "rendu" ? `Reste à rendre : <strong class="num">${mad(r.reste)}</strong>` : `Déjà prêté : <strong class="num">${mad(r.prete)}</strong> · reste <strong class="num">${mad(r.reste)}</strong>`}<br><span class="aide">Portefeuille : ${esc(nomPf(p.wallet_id))}</span></p>`}
+      <div class="grille2">
+        <label class="champ">Montant (${DEVISE})<input name="montant" type="number" inputmode="decimal" min="0.01" step="0.01" ${mode === "rendu" ? `max="${r.reste}" value="${r.reste}"` : ""} required></label>
+        <label class="champ">Date<input name="date" type="date" value="${auj}" max="${auj}" required></label>
+      </div>
+      ${mode === "rendu" && r.reste > 0 ? `<div class="filtre-bar"><button class="pilule" type="button" data-tout>Tout (${court(r.reste)})</button><button class="pilule" type="button" data-moitie>La moitié</button></div>` : ""}
+      <label class="champ">Note (facultatif)<input name="notes" maxlength="200" dir="auto" placeholder="${mode === "rendu" ? "ex. en espèces" : "ex. pour la voiture"}"></label>
+      <p class="aide">${mode === "rendu" ? "L'argent rendu revient dans le portefeuille (son solde augmente)." : "L'argent prêté sort du portefeuille (son solde baisse). Ce n'est pas compté comme une dépense."}</p>
+      <p class="msg" role="alert"></p>
+    </div>
+    <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Annuler</button>
+      <button class="btn btn-principal" type="submit">${mode === "rendu" ? "Enregistrer le remboursement" : "Prêter"}</button></div></form>`;
+  const f = $("#form-pret", d), msg = $(".msg", f);
+  $$("[data-fermer]", d).forEach((b) => b.addEventListener("click", () => d.close()));
+  $("[data-tout]", f)?.addEventListener("click", () => { f.montant.value = r.reste; });
+  $("[data-moitie]", f)?.addEventListener("click", () => { f.montant.value = Math.round(r.reste * 50) / 100; });
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!navigator.onLine) { msg.textContent = "Connexion internet nécessaire."; return; }
+    const montant = Number(f.montant.value);
+    if (!(montant > 0)) { msg.textContent = "Montant invalide."; return; }
+    if (mode === "rendu" && montant > r.reste) { msg.textContent = `Le montant dépasse ce qui reste à rendre (${mad(r.reste)}).`; return; }
+    const btn = $("[type=submit]", f); btn.disabled = true; msg.textContent = "";
+    const notes = f.notes.value.trim() || null;
+    const { error } = mode === "rendu"
+      ? await sb.rpc("mz_rembourser_pret", { p_pret: p.id, p_montant: montant, p_date: f.date.value, p_notes: notes })
+      : await sb.rpc("mz_preter", { p_wallet: mode === "nouveau" ? Number(f.wallet.value) : null, p_emprunteur: mode === "nouveau" ? f.nom.value.trim() : null,
+          p_montant: montant, p_date: f.date.value, p_notes: notes, p_pret: p?.id ?? null });
+    btn.disabled = false;
+    if (error) { msg.textContent = erreur(error); return; }
+    vibrer(); d.close();
+    toast(mode === "rendu" ? (montant >= r.reste ? `Prêt soldé : ${p.emprunteur} a tout rendu` : "Remboursement enregistré") : "Prêt enregistré");
+    await rafraichir();
+  });
+  d.showModal();
+  (f.nom || f.montant).focus();
+}
+
 // ============ Vue : Contributions (argent sorti de la poche de chacun) ============
 const COUL_PERS = ["#0b7a55", "#1c5fb4", "#b45309", "#7c3aed", "#be123c", "#0e7490"];
 function typeContribution(o) {
@@ -1573,6 +1721,7 @@ function typeContribution(o) {
   const c = o.category || "";
   if (/^Crédit bancaire/i.test(c)) return null; // argent de la banque, pas de leur poche
   if (c === "Versement mensuel pour le crédit") return "mensualites";
+  if (o.pret_id) return null; // remboursement d'un prêt accordé : c'était déjà leur argent
   if (o.credit_id) return null; // argent prêté (banque ou personne), pas de leur poche
   if (o.main_category === "Financement terrain") return "terrain";
   return "ajouts";
@@ -2072,7 +2221,8 @@ async function ouvrirDetail(id) {
   const auteur = etat.membres.find((m) => m.user_id === o.created_by);
   const photos = etat.photos.get(o.id) || [];
   const lignes = [
-    ["Type", `<span class="badge b-${o.kind}">${TYPES[o.kind]}</span>`],
+    ["Type", o.pret_id ? `<span class="badge b-${o.kind}">${o.kind === "entree" ? "Remboursement reçu" : "Prêt accordé"}</span>` : `<span class="badge b-${o.kind}">${TYPES[o.kind]}</span>`],
+    o.pret_id ? [o.kind === "entree" ? "Rendu par" : "Prêté à", esc(o.category)] : null,
     [o.kind === "transfert" ? "De" : "Portefeuille", esc(nomPf(o.wallet_id))],
     o.kind === "transfert" ? ["Vers", esc(nomPf(o.to_wallet_id))] : null,
     o.kind === "depense" ? ["Catégorie", esc(o.main_category || "—")] : null,
@@ -2093,10 +2243,12 @@ async function ouvrirDetail(id) {
     </div>
     <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Fermer</button>
       ${o.enAttente ? `<button class="btn btn-danger" type="button" id="det-annuler">${icone("i-trash")}Supprimer</button>` : ""}
+      ${o.pret_id ? `<button class="btn btn-principal" type="button" id="det-pret">${icone("c-pret")}Voir le prêt</button>` : ""}
       ${peutDupliquer(o) ? `<button class="btn" type="button" id="det-dupliquer">${icone("i-copie")}Dupliquer</button>` : ""}
       ${peutModifier(o) ? `<button class="btn btn-principal" type="button" id="det-modifier">${icone("i-edit")}Modifier</button>` : ""}</div>`;
   $$("[data-fermer]", dlgDetail).forEach((b) => b.addEventListener("click", () => dlgDetail.close()));
   $("#det-modifier")?.addEventListener("click", () => { dlgDetail.close(); ouvrirEdition(o); });
+  $("#det-pret")?.addEventListener("click", () => { dlgDetail.close(); etat.pretOuvert = o.pret_id; location.hash = "#/prets"; });
   $("#det-dupliquer")?.addEventListener("click", () => { dlgDetail.close(); ouvrirEdition(null, o); });
   $("#det-annuler")?.addEventListener("click", async () => {
     if (!confirm("Supprimer cette opération qui n'a pas encore été envoyée ?")) return;
