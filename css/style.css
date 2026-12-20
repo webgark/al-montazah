@@ -655,3 +655,19 @@ tr[data-wallet] select[name=proprietaire]{min-width:8rem}
   .barre-app.defile .btn-projet{opacity:0;pointer-events:none}
   .barre-app.defile{box-shadow:0 6px 18px rgba(0,0,0,.14)}
 }
+
+/* Comptes d'un portefeuille (Barid, CIH, Espèce…) */
+.pf-comptes{display:grid;grid-template-columns:repeat(2,1fr);gap:.4rem;padding:0 1.2rem 1.1rem;padding-right:3.6rem;margin-top:-.4rem}
+.pf-compte{display:flex;justify-content:space-between;align-items:center;gap:.4rem;min-height:44px;padding:.4rem .7rem;border:none;border-radius:12px;background:rgba(255,255,255,.16);color:#fff;font:inherit;font-size:.85rem;cursor:pointer;text-align:left}
+.pf-compte:hover{background:rgba(255,255,255,.26)}
+.pf-compte:focus-visible{outline:3px solid #fff}
+.pf-compte span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pf-compte.inactif{opacity:.6}
+.choix-compte{display:flex;flex-direction:column;gap:.4rem;margin-bottom:.6rem}
+.choix-compte .lib{font-size:.85rem;font-weight:700;color:var(--doux)}
+.choix-compte-liste{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.45rem}
+.compte-puce{display:flex;flex-direction:column;align-items:flex-start;gap:.1rem;min-height:52px;padding:.45rem .75rem;border:1.5px solid var(--ligne);border-radius:14px;background:var(--surface);color:var(--texte);font:inherit;cursor:pointer;text-align:left}
+.compte-puce small{color:var(--doux);font-size:.8rem}
+.compte-puce[aria-checked="true"]{border-color:var(--primaire);background:var(--primaire-f);box-shadow:0 0 0 1px var(--primaire) inset}
+.compte-puce[aria-checked="true"] small{color:var(--primaire)}
+.pf-ajout{flex-wrap:wrap}
