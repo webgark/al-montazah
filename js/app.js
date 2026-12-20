@@ -187,7 +187,8 @@ function ordrePf(liste) {
   return res;
 }
 const estAdmin = () => etat.moi?.role === "admin";
-const VERSION = "202612202022"; // doit être identique à version.json et aux ?v= de index.html
+// Version lue dans l'adresse de ce fichier (js/app.js?v=… dans index.html) : impossible d'oublier de la changer.
+const VERSION = new URL(import.meta.url).searchParams.get("v") || "dev";
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !op.pret_id && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
 // Dupliquer = créer une nouvelle opération : il faut pouvoir saisir (admin ou membre avec portefeuille)
@@ -1349,7 +1350,7 @@ function vuePlus() {
       const r = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" });
       const { version } = await r.json();
       if (version === VERSION) return toast("L'application est à jour");
-      location.replace(`${location.pathname}?v=${encodeURIComponent(version)}${location.hash}`);
+      recharger(version);
     } catch { toast("Pas de connexion internet"); }
   });
 }
@@ -3001,15 +3002,22 @@ async function verifierMiseAJour() {
     if (version && version !== VERSION) afficherMiseAJour(version);
   } catch { /* hors ligne */ }
 }
+// Recharge avec ?v= (contourne les caches). Si on vient déjà de recharger pour cette version
+// sans l'obtenir (publication GitHub encore en cours), on le dit au lieu de tourner en boucle.
+function recharger(version) {
+  if (new URLSearchParams(location.search).get("v") === version) {
+    $("#bandeau-maj")?.remove();
+    return toast("La nouvelle version est en cours de publication, réessayez dans quelques minutes");
+  }
+  location.replace(`${location.pathname}?v=${encodeURIComponent(version)}${location.hash}`);
+}
 function afficherMiseAJour(version) {
+  if (new URLSearchParams(location.search).get("v") === version) return; // déjà essayé : pas de bandeau en boucle
   if ($("#bandeau-maj")) return;
   const b = document.createElement("div");
   b.id = "bandeau-maj"; b.setAttribute("role", "status");
   b.innerHTML = `<span>Une nouvelle version est disponible</span><button class="btn btn-petit" type="button">Mettre à jour</button>`;
-  $("button", b).addEventListener("click", () => {
-    $("button", b).disabled = true;
-    location.replace(`${location.pathname}?v=${encodeURIComponent(version)}${location.hash}`);
-  });
+  $("button", b).addEventListener("click", () => { $("button", b).disabled = true; recharger(version); });
   document.body.append(b);
 }
 verifierMiseAJour();
