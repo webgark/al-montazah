@@ -1142,6 +1142,31 @@ function ouvrirBudget() {
   });
 }
 
+// ============ Suppression d'un portefeuille vide (admin) ============
+// Le portefeuille et ses comptes : aucune opération, aucun crédit, aucun prêt
+const idsAvecComptes = (id) => new Set([id, ...comptesDe(id).map((c) => c.id)]);
+const nbOpsPf = (id) => { const ids = idsAvecComptes(id); return etat.operations.filter((o) => ids.has(o.wallet_id) || ids.has(o.to_wallet_id)).length; };
+const pfSupprimable = (id) => {
+  const ids = idsAvecComptes(id);
+  return !nbOpsPf(id) && !(etat.credits || []).some((c) => ids.has(c.wallet_id)) && !(etat.prets || []).some((x) => ids.has(x.wallet_id));
+};
+async function supprimerPf(id) {
+  if (!estAdmin()) return;
+  const w = pfParId(id); if (!w) return;
+  const n = nbOpsPf(id);
+  if (n) return toast(`Impossible : ${n} opération${n > 1 ? "s" : ""} dans « ${w.name} »`);
+  if (!pfSupprimable(id)) return toast(`Impossible : un crédit ou un prêt est rattaché à « ${w.name} »`);
+  if (!navigator.onLine) return toast("Connexion internet nécessaire");
+  const comptes = comptesDe(id);
+  const quoi = w.parent_id ? `le compte « ${nomPf(id)} »` : `le portefeuille « ${w.name} »${comptes.length ? ` et ses ${comptes.length} compte${comptes.length > 1 ? "s" : ""}` : ""}`;
+  if (!confirm(`Supprimer ${quoi} ? Il ne contient aucune opération.`)) return;
+  const { error } = await sb.rpc("mz_supprimer_portefeuille", { p_id: id });
+  if (error) return toast(erreur(error));
+  etat.pfExclus?.delete(id); comptes.forEach((c) => etat.pfExclus?.delete(c.id));
+  toast(w.parent_id ? "Compte supprimé" : "Portefeuille supprimé");
+  await rafraichir();
+}
+
 // ============ Vue : Portefeuilles ============
 function vuePortefeuilles() {
   const solde = soldeFamille;
@@ -1161,6 +1186,7 @@ function vuePortefeuilles() {
         const prete = (etat.prets || []).filter((x) => dansPf(x.wallet_id, w.id)).reduce((t, x) => t + Math.max(0, resumePret(x).reste), 0);
         return `<div class="pf-carte ${w.is_active ? "" : "inactif"} ${exclu ? "exclu" : ""}" style="background:${GRADIENTS[w.id % GRADIENTS.length]}">
           <button class="pf-oeil" type="button" data-oeil="${w.id}" aria-pressed="${exclu}" aria-label="${exclu ? "Compter" : "Ne pas compter"} ${esc(w.name)} dans le total" title="${exclu ? "Compter dans le total" : "Ne pas compter dans le total"}">${icone(exclu ? "i-oeil-barre" : "i-oeil")}</button>
+          ${estAdmin() && pfSupprimable(w.id) ? `<button class="pf-suppr" type="button" data-suppr-pf="${w.id}" aria-label="Supprimer ${esc(w.name)}" title="Supprimer ce portefeuille vide">${icone("i-trash")}</button>` : ""}
           <button class="pf-lien" type="button" data-pf="${w.id}">
           <div class="pf-haut"><span class="av">${esc(initiales(w.name))}</span><strong>${esc(w.name)}</strong>${w.id === monPf() ? '<span class="badge">Le mien</span>' : !w.is_active ? '<span class="badge">Inactif</span>' : ""}</div>
           <div><div class="pf-solde num"><span class="pf-montant">${nf.format(solde(w.id))}</span><small>${DEVISE}</small></div><div style="font-size:.8rem;opacity:.85">${exclu ? "Non compté dans le total" : comptes.length ? `Total de ${comptes.length} compte${comptes.length > 1 ? "s" : ""}` : "Solde disponible"}${prete > 0 ? ` · ${court(prete)} prêtés` : ""}</div></div>
@@ -1183,6 +1209,7 @@ function vuePortefeuilles() {
     toast(parent ? `Compte « ${nom} » ajouté à ${nomPf(parent)}` : `Portefeuille « ${nom} » ajouté`); await rafraichir();
   });
   $$("[data-oeil]").forEach((b) => b.addEventListener("click", async () => { await basculerExclu(b.dataset.oeil); vuePortefeuilles(); }));
+  $$("[data-suppr-pf]").forEach((b) => b.addEventListener("click", () => supprimerPf(Number(b.dataset.supprPf))));
   $$("[data-pf], [data-compte-pf]").forEach((b) => b.addEventListener("click", () => {
     etat.filtres = { ...filtresVides(), wallet: b.dataset.pf || b.dataset.comptePf };
     etat.rechercheLimite = 60;
@@ -2805,7 +2832,7 @@ function vueAdmin() {
             <td>${w.parent_id ? `<small class="aide">Compte de ${esc(nomPf(w.parent_id))}</small>` : ""}<input name="name" value="${esc(w.name)}" aria-label="Nom du portefeuille"></td>
             <td class="montant num">${court(etat.soldes.find((s) => s.id === w.id)?.balance)}</td>
             <td><input type="checkbox" name="is_active" ${w.is_active ? "checked" : ""} aria-label="Actif" style="width:22px;min-height:22px"></td>
-            <td><button class="btn btn-petit" data-act="pf" type="button">OK</button></td>
+            <td style="white-space:nowrap"><button class="btn btn-petit" data-act="pf" type="button">OK</button>${pfSupprimable(w.id) ? ` <button class="btn-icone petit suppr" data-act="suppr-pf" type="button" aria-label="Supprimer ${esc(w.name)}" title="Supprimer (aucune opération)">${icone("i-trash")}</button>` : ""}</td>
           </tr>`).join("")}</tbody>
       </table></div>
       <form id="form-pf" style="display:flex;gap:.5rem;margin-top:.85rem">
@@ -2882,6 +2909,7 @@ function vueAdmin() {
   fm.display_name.addEventListener("input", () => { if (!fm.username.dataset.touche) fm.username.value = normaliser(fm.display_name.value.split(" ")[0]); });
   fm.username.addEventListener("input", () => (fm.username.dataset.touche = "1"));
 
+  $$("[data-act=suppr-pf]").forEach((b) => b.addEventListener("click", () => supprimerPf(Number(b.closest("tr").dataset.wallet))));
   $$("tr[data-wallet]").forEach((tr) => $("[data-act=pf]", tr).addEventListener("click", async () => {
     const maj = { name: $("[name=name]", tr).value.trim(), is_active: $("[name=is_active]", tr).checked };
     if ($("[name=proprietaire]", tr)) maj.proprietaire = $("[name=proprietaire]", tr).value || null;
