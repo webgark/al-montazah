@@ -265,6 +265,7 @@ function appliquerProjet() {
     bp.setAttribute("aria-label", `Projet : ${nomProjet()}. Changer de projet`);
     bp.hidden = !(estAdmin() || etat.projets.length > 1);
   }
+  rendreAchats();
 }
 function changerProjet(id) {
   localStorage.setItem("mz_projet", String(id));
@@ -431,7 +432,7 @@ async function synchroniser(manuel = false) {
   if (echec) toast(`${echec} opération(s) refusée(s) : touchez-les pour voir l'erreur`);
   await rafraichir();
 }
-window.addEventListener("online", () => { etat.horsLigne = false; majEtatSync(); synchroniser(); });
+window.addEventListener("online", () => { etat.horsLigne = false; majEtatSync(); synchroniser(); actualiserAchats(); });
 window.addEventListener("offline", () => { etat.horsLigne = true; majEtatSync(); });
 setInterval(() => { if (etat.file?.length) synchroniser(); }, 60 * 1000);
 
@@ -699,6 +700,8 @@ async function charger() {
   await appliquerFile();
   filtrerProjet();
   majEtatSync();
+  await ouvrirListeLocale();
+  actualiserAchats();
 }
 
 // « Sanae · Admin » : le portefeuille n'est répété que s'il porte un autre nom que la personne
@@ -3133,6 +3136,206 @@ $("#vue").addEventListener("keydown", (e) => {
 // Fermer les feuilles en touchant le fond
 [dlg, dlgDetail].forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
 
+// ============ Liste « À acheter » (volet à droite, partagé entre les membres du projet) ============
+// Chaque ajout ou suppression passe par une file gardée sur le téléphone : la liste marche aussi sans internet.
+// Une suppression n'est envoyée qu'après le délai d'annulation.
+const DELAI_ANNULER = 5000;
+const achats = { uid: null, serveur: [], file: [], ouvert: false };
+const cleAchats = (quoi) => `achats-${quoi}-${achats.uid}`;
+const garderFileAchats = () => cacheEcrire(cleAchats("file"), achats.file);
+const garderAchats = () => cacheEcrire(cleAchats("liste"), achats.serveur);
+
+function achatsVisibles() {
+  const retires = new Set(achats.file.filter((x) => x.type === "suppr").map((x) => x.id));
+  const connus = new Set(achats.serveur.map((a) => a.id));
+  const ajouts = achats.file.filter((x) => x.type === "ajout" && !connus.has(x.id)).map((x) => ({ ...x.ligne, enAttente: true }));
+  return [...achats.serveur, ...ajouts].filter((a) => a.projet_id === projetCourant() && !retires.has(a.id))
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+}
+
+// Ce que le téléphone connaît déjà, une fois par utilisateur connecté
+async function ouvrirListeLocale() {
+  const uid = etat.moi?.user_id;
+  if (!uid || achats.uid === uid) return;
+  const [liste, file] = await Promise.all([cacheLire(`achats-liste-${uid}`), cacheLire(`achats-file-${uid}`)]);
+  Object.assign(achats, { uid, serveur: liste || [], file: file || [] });
+  rendreAchats();
+}
+
+// Envoie la file puis relit la liste. Une seule exécution à la fois, sinon une lecture ancienne effacerait un ajout récent.
+let chaineAchats = Promise.resolve();
+function actualiserAchats() {
+  chaineAchats = chaineAchats.then(envoyerEtLireAchats).catch((e) => console.warn(e));
+  return chaineAchats;
+}
+async function envoyerEtLireAchats() {
+  const uid = achats.uid;
+  if (!uid || etat.moi?.user_id !== uid || !navigator.onLine) return;
+  const { data: sess } = await sb.auth.getSession();
+  if (sess?.session?.user?.id !== uid) return;
+  for (const x of [...achats.file]) {
+    if (x.type === "suppr" && x.apres > Date.now()) continue;
+    if (!achats.file.includes(x)) continue; // annulé entre-temps
+    x.envoi = true;
+    const { error } = x.type === "ajout"
+      ? await sb.from("achats").insert(x.ligne)
+      : await sb.from("achats").delete().eq("id", x.id);
+    x.envoi = false;
+    if (achats.uid !== uid) return;
+    const dejaFait = x.type === "ajout" && error?.code === "23505";
+    if (error && !dejaFait) {
+      if (estErreurReseau(error)) return;
+      toast(`« À acheter » : ${erreur(error)}`);
+    } else if (x.type === "ajout") achats.serveur = [...achats.serveur.filter((a) => a.id !== x.id), x.ligne];
+    else achats.serveur = achats.serveur.filter((a) => a.id !== x.id);
+    achats.file = achats.file.filter((y) => y !== x);
+    garderFileAchats(); garderAchats();
+  }
+  const { data, error } = await sb.from("achats").select("id,projet_id,texte,quantite,prix,created_by,created_at").order("created_at", { ascending: false });
+  if (error || achats.uid !== uid) return;
+  achats.serveur = data;
+  garderAchats();
+  rendreAchats();
+}
+
+function ajouterAchat({ texte, quantite, prix }) {
+  const ligne = { id: crypto.randomUUID(), projet_id: projetCourant(), texte, quantite, prix, created_by: achats.uid, created_at: new Date().toISOString() };
+  achats.file.push({ type: "ajout", id: ligne.id, ligne });
+  garderFileAchats(); rendreAchats(); actualiserAchats();
+}
+
+function acheter(id) {
+  const a = achatsVisibles().find((x) => x.id === id);
+  if (!a) return;
+  const suppr = { type: "suppr", id, apres: Date.now() + DELAI_ANNULER };
+  achats.file.push(suppr);
+  garderFileAchats(); rendreAchats(); vibrer();
+  setTimeout(actualiserAchats, DELAI_ANNULER + 100);
+  toast(`« ${a.texte} » acheté`, {
+    libelle: "Annuler",
+    faire: () => {
+      if (suppr.envoi || !achats.file.includes(suppr)) return toast("Déjà retiré de la liste");
+      achats.file = achats.file.filter((x) => x !== suppr);
+      garderFileAchats(); rendreAchats();
+    },
+  }, DELAI_ANNULER - 300);
+}
+
+function rendreAchats() {
+  const onglet = $("#achats-onglet");
+  if (!onglet || !etat.projets) return;
+  const liste = achatsVisibles(), n = liste.length;
+  const nb = $(".achats-nb", onglet);
+  nb.textContent = n > 99 ? "99+" : String(n);
+  nb.hidden = !n;
+  onglet.setAttribute("aria-label", `Ouvrir la liste À acheter${n ? ` (${n} article${n > 1 ? "s" : ""})` : ""}`);
+  $("#achats-projet").textContent = nomProjet();
+  const auteur = (a) => {
+    if (a.created_by === etat.moi?.user_id) return "";
+    const m = etat.membres.find((x) => x.user_id === a.created_by);
+    return m ? m.display_name || identifiant(m) : "";
+  };
+  $("#achats-liste").innerHTML = liste.map((a) => {
+    const details = [a.quantite && esc(a.quantite), a.prix != null && `<span class="num">≈ ${mad(a.prix)}</span>`, auteur(a) && `par ${esc(auteur(a))}`, a.enAttente && !navigator.onLine && "en attente d'envoi"].filter(Boolean);
+    return `<li><button type="button" class="achat" data-achat="${esc(a.id)}" aria-label="Marquer « ${esc(a.texte)} » comme acheté">
+      <span class="achat-case" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
+      <span class="achat-txt"><strong dir="auto">${esc(a.texte)}</strong>${details.length ? `<small>${details.join(" · ")}</small>` : ""}</span>
+    </button></li>`;
+  }).join("");
+  $("#achats-vide").hidden = n > 0;
+  const total = liste.reduce((t, a) => t + Number(a.prix || 0), 0);
+  $("#achats-total").hidden = !total;
+  $("#achats-total strong").textContent = mad(total);
+}
+
+(() => {
+  const app = $("#app"), volet = $("#achats"), onglet = $("#achats-onglet"), voile = $("#achats-voile"), form = $("#form-achat");
+  const fond = [$(".rail"), $(".colonne"), $("#nav-bas"), onglet];
+
+  function basculer(ouvrir) {
+    const change = ouvrir !== achats.ouvert;
+    achats.ouvert = ouvrir;
+    volet.style.transform = voile.style.opacity = "";
+    app.classList.remove("achats-glisse");
+    app.classList.toggle("achats-ouvert", ouvrir);
+    if (!change) return;
+    fond.forEach((el) => { el.inert = ouvrir; });
+    if (ouvrir) {
+      // Le bouton Retour du téléphone ferme le volet
+      if (!history.state?.achats) history.pushState({ achats: true }, "");
+      actualiserAchats();
+      volet.focus({ preventScroll: true });
+    } else {
+      if (volet.contains(document.activeElement)) document.activeElement.blur();
+      if (history.state?.achats) history.back();
+      onglet.focus({ preventScroll: true });
+    }
+  }
+  addEventListener("popstate", () => { if (achats.ouvert && !history.state?.achats) basculer(false); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && achats.ouvert) basculer(false); });
+
+  // Le volet suit le doigt : vers la gauche il sort, vers la droite il se cache
+  let geste = null, vientDeGlisser = false;
+  const debut = (e) => {
+    vientDeGlisser = false;
+    if (e.isPrimary && e.button === 0) geste = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId, actif: false, dx: 0 };
+  };
+  const bouge = (e) => {
+    if (!geste || e.pointerId !== geste.id) return;
+    const dx = e.clientX - geste.x, dy = e.clientY - geste.y;
+    if (!geste.actif) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { geste = null; return; }
+      if (Math.abs(dx) < 8) return;
+      geste.actif = true;
+      e.currentTarget.setPointerCapture(geste.id);
+      app.classList.add("achats-glisse");
+    }
+    geste.dx = dx;
+    const l = volet.offsetWidth;
+    const cache = Math.min(l, Math.max(0, (achats.ouvert ? 0 : l) + dx));
+    volet.style.transform = `translateX(${cache}px)`;
+    voile.style.opacity = String(1 - cache / l);
+  };
+  const fin = (e) => {
+    if (!geste || e.pointerId !== geste.id) return;
+    const { actif, dx, t } = geste;
+    geste = null;
+    if (!actif) return;
+    vientDeGlisser = true;
+    const sens = achats.ouvert ? dx : -dx;
+    const assez = sens > volet.offsetWidth * 0.3 || (sens > 30 && sens / (e.timeStamp - t) > 0.4);
+    basculer(e.type === "pointerup" && assez ? !achats.ouvert : achats.ouvert);
+  };
+  [onglet, volet].forEach((el) => {
+    el.addEventListener("pointerdown", debut);
+    el.addEventListener("pointermove", bouge);
+    el.addEventListener("pointerup", fin);
+    el.addEventListener("pointercancel", fin);
+    // La fin d'un glissement ne compte pas comme un appui
+    el.addEventListener("click", (e) => { if (vientDeGlisser) { vientDeGlisser = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  });
+  onglet.addEventListener("click", () => basculer(true));
+  voile.addEventListener("click", () => basculer(false));
+  $("#achats-fermer").addEventListener("click", () => basculer(false));
+  $("#achats-liste").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-achat]");
+    if (!b || b.classList.contains("fait")) return;
+    b.classList.add("fait"); // barré un instant, puis retiré
+    setTimeout(() => acheter(b.dataset.achat), 280);
+  });
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const msg = $(".msg", form), texte = form.texte.value.trim(), brut = form.prix.value.trim();
+    const prix = brut ? lireMontant(brut) : null;
+    msg.textContent = !texte ? "Écrivez ce qu'il faut acheter." : Number.isNaN(prix) ? "Prix invalide." : "";
+    if (msg.textContent) { (texte ? form.prix : form.texte).focus(); return; }
+    ajouterAchat({ texte, quantite: form.quantite.value.trim() || null, prix });
+    form.reset();
+    form.texte.focus();
+  });
+})();
+
 // ============ Mise à jour (site et application Android) ============
 async function verifierMiseAJour() {
   try {
@@ -3162,7 +3365,7 @@ function afficherMiseAJour(version) {
 }
 verifierMiseAJour();
 setInterval(verifierMiseAJour, 5 * 60 * 1000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") verifierMiseAJour(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { verifierMiseAJour(); actualiserAchats(); } });
 
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch((e) => console.warn(e));
 
