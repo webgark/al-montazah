@@ -676,7 +676,7 @@ tr[data-wallet] select[name=proprietaire]{min-width:8rem}
 .compte-puce[aria-checked="true"] small{color:var(--primaire)}
 .pf-ajout{flex-wrap:wrap}
 
-/* ===== Liste « À acheter » : languette et volet à droite ===== */
+/* ===== Listes « À acheter » (à droite) et « À faire » (.gauche) : languette et volet ===== */
 /* Zone de toucher plus large que la languette : le doigt part ainsi un peu avant le bord,
    réservé au geste « Retour » d'Android */
 .achats-onglet{position:fixed;right:0;top:calc(env(safe-area-inset-top) + 150px);z-index:25;width:48px;height:76px;padding:0;border:none;background:none;display:flex;align-items:center;justify-content:flex-end;cursor:pointer;touch-action:none}
@@ -685,9 +685,15 @@ tr[data-wallet] select[name=proprietaire]{min-width:8rem}
 .achats-nb{font-size:.75rem;font-weight:800;line-height:1}
 .achats-voile{position:fixed;inset:0;z-index:80;background:rgba(14,22,18,.16);-webkit-backdrop-filter:blur(16px) saturate(1.5);backdrop-filter:blur(16px) saturate(1.5);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
 .achats{position:fixed;inset:0 0 0 auto;z-index:85;width:min(86vw,380px);display:flex;flex-direction:column;--verre-bord:color-mix(in srgb,var(--surface) 80%,transparent);--verre-carte:color-mix(in srgb,var(--surface) 78%,transparent);--verre-doux:color-mix(in srgb,var(--texte) 78%,var(--surface));background:color-mix(in srgb,var(--surface) 62%,transparent);border-left:1px solid var(--verre-bord);border-radius:var(--r-l) 0 0 var(--r-l);box-shadow:var(--ombre-l);transform:translateX(100%);visibility:hidden;transition:transform .25s ease-out,visibility .25s;touch-action:pan-y;outline:none;overflow:hidden}
-.achats-ouvert .achats{transform:none;visibility:visible}
-.achats-ouvert .achats-voile{opacity:1;visibility:visible}
-.achats-glisse .achats,.achats-glisse .achats-voile{visibility:visible;transition:none}
+.achats-onglet.gauche{right:auto;left:0;justify-content:flex-start}
+.achats-onglet.gauche .achats-languette{border-radius:0 14px 14px 0}
+/* Au téléphone, le filtre des portefeuilles commence après la languette de gauche, qui cachait « Tous » */
+@media (max-width:1023px){.filtre-bar{padding-left:28px}}
+.achats.gauche{inset:0 auto 0 0;border-left:none;border-right:1px solid var(--verre-bord);border-radius:0 var(--r-l) var(--r-l) 0;transform:translateX(-100%)}
+@media (min-width:1024px){.achats-onglet.gauche{left:256px}} /* à côté du menu */
+.achats.gauche.ouvert,.achats.ouvert{transform:none;visibility:visible}
+.achats-voile.ouvert{opacity:1;visibility:visible}
+.achats.glisse,.achats-voile.glisse{visibility:visible;transition:none}
 .achats-tete{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:calc(.8rem + env(safe-area-inset-top)) .6rem .6rem 1rem}
 .achats-form{padding:0 1rem .4rem;border-bottom:1px solid var(--ligne)}
 .achats-saisie{display:flex;gap:.5rem}
@@ -718,7 +724,7 @@ tr[data-wallet] select[name=proprietaire]{min-width:8rem}
 .achats input::placeholder{color:var(--verre-doux);opacity:1}
 .achats-form,.achats-total{border-color:var(--verre-bord)}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.achats{background:var(--surface)}}
-.achats-ouvert .achats-onglet{opacity:0}
+.volet-ouvert .achats-onglet{opacity:0}
 .achats-onglet{transition:opacity .15s}
 @media (prefers-color-scheme:dark){:root:not([data-theme="clair"]) .achats{--verre-bord:rgba(255,255,255,.14);--verre-carte:rgba(255,255,255,.1)}}
 :root[data-theme="sombre"] .achats{--verre-bord:rgba(255,255,255,.14);--verre-carte:rgba(255,255,255,.1)}

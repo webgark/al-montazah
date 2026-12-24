@@ -10,6 +10,7 @@ Site web (HTML, CSS, JavaScript, sans framework) pour enregistrer les dépenses,
 - **Saisie** : dépense, entrée, transfert entre portefeuilles, retrait ; choix de la catégorie par icônes.
 - **Photos / justificatifs** : jusqu'à 10 photos par envoi (reçus, factures), réduites automatiquement et stockées dans un espace privé Supabase Storage (`justificatifs`).
 - **À acheter** : liste partagée par projet, cachée derrière la languette à droite (glisser vers la gauche) ; un article validé descend en bas de la liste, un article supprimé disparaît (« Annuler » pendant quelques secondes). Fonctionne hors ligne.
+- **À faire** : liste de tâches partagée par projet, même fonctionnement, derrière la languette à gauche (glisser vers la droite) ; table `taches`.
 - **Interface mobile** : navigation en bas, bouton + central, opérations groupées par jour, statistiques mensuelles par catégorie.
 - **Portefeuille partagé** : l'administrateur choisit les membres qui peuvent y saisir (table `wallet_membres`) ; chaque opération affiche « Par … » ; un membre ne modifie que ses propres opérations. Le portefeuille personnel de chacun reste séparé.
 - **Droits** : tout membre voit l'ensemble ; un membre n'ajoute/modifie que les opérations de **son** portefeuille ; l'administrateur gère tout.
