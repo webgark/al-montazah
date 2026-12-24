@@ -1541,7 +1541,7 @@ function vuePlus() {
     } catch { toast("Pas de connexion internet"); }
   });
 }
-async function deconnexion() { await sb.auth.signOut(); etat.moi = null; location.hash = ""; }
+async function deconnexion() { await arreterRappels(); await sb.auth.signOut(); etat.moi = null; location.hash = ""; }
 
 // ============ Vue : Recherche ============
 // Texte sans accents ni majuscules (garde l'arabe tel quel)
@@ -3358,23 +3358,27 @@ function creerListe(cfg) {
   const garderFile = () => cacheEcrire(`${cle}-file-${l.uid}`, l.file);
   const garderServeur = () => cacheEcrire(`${cle}-liste-${l.uid}`, l.serveur);
 
-  function visibles() {
+  // Lignes de tous les projets, avec ce qui attend encore d'être envoyé
+  function toutes() {
     const retires = new Set(l.file.filter((x) => x.type === "suppr").map((x) => x.id));
     const connus = new Set(l.serveur.map((a) => a.id));
     const ajouts = l.file.filter((x) => x.type === "ajout" && !connus.has(x.id)).map((x) => ({ ...x.ligne, enAttente: true }));
-    const valides = new Map(l.file.filter((x) => x.type === "valide").map((x) => [x.id, x.valide_le]));
-    return [...l.serveur, ...ajouts].filter((a) => a.projet_id === projetCourant() && !retires.has(a.id))
-      .map((a) => (valides.has(a.id) ? { ...a, valide_le: valides.get(a.id) } : a))
-      // Ce qui reste d'abord (le plus récent en haut), puis les lignes validées
-      .sort((a, b) => !!a.valide_le - !!b.valide_le || new Date(b.valide_le || b.created_at) - new Date(a.valide_le || a.created_at));
+    const modifs = new Map();
+    l.file.filter((x) => x.type === "modif").forEach((x) => modifs.set(x.id, { ...modifs.get(x.id), ...x.champs }));
+    return [...l.serveur, ...ajouts].filter((a) => !retires.has(a.id)).map((a) => (modifs.has(a.id) ? { ...a, ...modifs.get(a.id) } : a));
   }
+  // Ce qui reste d'abord (ordre propre à la liste, puis le plus récent en haut), puis les lignes validées
+  const visibles = () => toutes().filter((a) => a.projet_id === projetCourant())
+    .sort((a, b) => !!a.valide_le - !!b.valide_le || (!a.valide_le && cfg.trier?.(a, b)) || new Date(b.valide_le || b.created_at) - new Date(a.valide_le || a.created_at));
 
   // Ce que le téléphone connaît déjà, une fois par utilisateur connecté
   async function ouvrirLocale() {
     const uid = etat.moi?.user_id;
     if (!uid || l.uid === uid) return;
     const [liste, file] = await Promise.all([cacheLire(`${cle}-liste-${uid}`), cacheLire(`${cle}-file-${uid}`)]);
-    Object.assign(l, { uid, serveur: liste || [], file: file || [] });
+    // Avant, une validation avait son propre type dans la file
+    const attente = (file || []).map((x) => (x.type === "valide" ? { type: "modif", id: x.id, champs: { valide_le: x.valide_le } } : x));
+    Object.assign(l, { uid, serveur: liste || [], file: attente });
     rendre();
   }
 
@@ -3392,7 +3396,7 @@ function creerListe(cfg) {
       x.envoi = true;
       const table = sb.from(cle);
       const { error } = x.type === "ajout" ? await table.insert(x.ligne)
-        : x.type === "valide" ? await table.update({ valide_le: x.valide_le }).eq("id", x.id)
+        : x.type === "modif" ? await table.update(x.champs).eq("id", x.id)
         : await table.delete().eq("id", x.id);
       x.envoi = false;
       if (l.uid !== uid) return;
@@ -3401,7 +3405,7 @@ function creerListe(cfg) {
         if (estErreurReseau(error)) return;
         toast(`« ${titre} » : ${erreur(error)}`);
       } else if (x.type === "ajout") l.serveur = [...l.serveur.filter((a) => a.id !== x.id), x.ligne];
-      else if (x.type === "valide") l.serveur = l.serveur.map((a) => (a.id === x.id ? { ...a, valide_le: x.valide_le } : a));
+      else if (x.type === "modif") l.serveur = l.serveur.map((a) => (a.id === x.id ? { ...a, ...x.champs } : a));
       else l.serveur = l.serveur.filter((a) => a.id !== x.id);
       l.file = l.file.filter((y) => y !== x);
       garderFile(); garderServeur();
@@ -3419,15 +3423,21 @@ function creerListe(cfg) {
     garderFile(); rendre(); actualiser();
   }
 
+  function modifier(id, champs) {
+    l.file.push({ type: "modif", id, champs });
+    garderFile();
+    deplacer();
+    actualiser();
+  }
+
   // Valide une ligne (elle descend en bas de la liste) ou la remet en haut
   function basculerValide(id) {
     const a = visibles().find((x) => x.id === id);
     if (!a) return;
-    l.file = l.file.filter((x) => !(x.type === "valide" && x.id === id && !x.envoi)); // seul le dernier choix compte
-    l.file.push({ type: "valide", id, valide_le: a.valide_le ? null : new Date().toISOString() });
-    garderFile(); vibrer();
-    deplacer();
-    actualiser();
+    vibrer();
+    if (!a.valide_le && cfg.valider?.(a)) return;
+    modifier(id, { valide_le: a.valide_le ? null : new Date().toISOString() });
+    if (!a.valide_le) cfg.apresValider?.(a);
   }
 
   // Les lignes glissent de leur ancienne place à la nouvelle
@@ -3462,7 +3472,8 @@ function creerListe(cfg) {
 
   function rendre() {
     if (!etat.projets) return;
-    const liste = visibles(), reste = liste.filter((a) => !a.valide_le), n = reste.length;
+    const complete = visibles(), reste = complete.filter((a) => !a.valide_le), n = reste.length;
+    const liste = cfg.filtre ? complete.filter(cfg.filtre) : complete;
     const nb = $(".achats-nb", onglet);
     nb.textContent = n > 99 ? "99+" : String(n);
     nb.hidden = !n;
@@ -3476,15 +3487,17 @@ function creerListe(cfg) {
     ul.innerHTML = liste.map((a, i) => {
       const details = [...(cfg.details?.(a) || []), auteur(a) && `par ${esc(auteur(a))}`, a.enAttente && !navigator.onLine && "en attente d'envoi"].filter(Boolean);
       const nom = esc(a.texte), fait = !!a.valide_le;
-      const separe = fait && !liste[i - 1]?.valide_le ? `<li class="achats-separe">${cfg.valides}</li>` : "";
+      const groupe = (x) => (!x ? "" : x.valide_le ? cfg.valides : cfg.groupe?.(x, liste) || "");
+      const separe = groupe(a) && groupe(a) !== groupe(liste[i - 1]) ? `<li class="achats-separe${groupe(a) === "En retard" ? " retard" : ""}">${groupe(a)}</li>` : "";
+      const texte = `<strong dir="auto">${nom}</strong>${details.length ? `<small>${details.join(" · ")}</small>` : ""}`;
       return `${separe}<li class="achat${fait ? " fait" : ""}" data-ligne="${esc(a.id)}">
-      <span class="achat-txt"><strong dir="auto">${nom}</strong>${details.length ? `<small>${details.join(" · ")}</small>` : ""}</span>
+      ${cfg.editer ? `<button type="button" class="achat-txt" data-editer title="Modifier">${texte}</button>` : `<span class="achat-txt">${texte}</span>`}
       <button type="button" class="achat-btn suppr" data-suppr aria-label="Supprimer « ${nom} »" title="Supprimer">${icone("i-trash")}</button>
       <button type="button" class="achat-btn valider" data-valider aria-pressed="${fait}" aria-label="Valider « ${nom} »" title="${fait ? cfg.remettre : "Valider"}">${icone("i-valide")}</button>
     </li>`;
     }).join("");
     $(`#${cle}-vide`).hidden = liste.length > 0;
-    cfg.pied?.(reste);
+    cfg.pied?.(reste, onglet);
   }
 
   // ---- Ouverture, fermeture et glissement du volet ----
@@ -3566,7 +3579,8 @@ function creerListe(cfg) {
   $(`#${cle}-fermer`).addEventListener("click", () => basculer(false));
   ul.addEventListener("click", (e) => {
     const id = e.target.closest("[data-ligne]")?.dataset.ligne;
-    if (e.target.closest("[data-suppr]")) supprimer(id);
+    if (e.target.closest("[data-editer]")) cfg.editer(visibles().find((x) => x.id === id));
+    else if (e.target.closest("[data-suppr]")) supprimer(id);
     else if (e.target.closest("[data-valider]")) {
       basculerValide(id);
       $(`[data-ligne="${id}"] [data-valider]`, ul)?.focus({ preventScroll: true });
@@ -3583,7 +3597,7 @@ function creerListe(cfg) {
     form.texte.focus();
   });
 
-  return { ouvrirLocale, actualiser, rendre };
+  return { cle, etat: l, toutes, ajouter, modifier, supprimer, ouvrir: () => basculer(true), fermer: () => basculer(false), ouvrirLocale, actualiser, rendre };
 }
 
 const LISTES = [
@@ -3606,16 +3620,280 @@ const LISTES = [
   }),
   creerListe({
     cle: "taches", gauche: true, titre: "À faire", nom: "tâche", valides: "Faites", remettre: "Remettre à faire", supprime: "supprimée",
-    colonnes: "id,projet_id,texte,created_by,created_at,valide_le",
+    colonnes: "id,projet_id,texte,created_by,created_at,valide_le,echeance,rappel_le,assigne_a,repetition,jour_mois,derniere_le,urgent,depense,montant",
     lire: (form) => {
       const texte = form.texte.value.trim();
       return texte ? { champs: { texte } } : { erreur: "Écrivez ce qu'il faut faire.", champ: form.texte };
+    },
+    // « Sans date » seulement s'il y a autre chose au-dessus
+    groupe: (a, liste) => (rangTache(a) === 4 && rangTache(liste[0]) === 4 ? "" : GROUPES_TACHE[rangTache(a)]),
+    trier: (a, b) => rangTache(a) - rangTache(b) || (a.echeance || "").localeCompare(b.echeance || "") || (a.rappel_le ? Date.parse(a.rappel_le) : Infinity) - (b.rappel_le ? Date.parse(b.rappel_le) : Infinity) || 0,
+    filtre: (a) => !pourMoiSeulement() || a.assigne_a === etat.moi?.user_id,
+    details: detailsTache,
+    editer: (a) => a && ouvrirTache(a),
+    valider: refaireTache,
+    apresValider: depenseTache,
+    pied: (reste, onglet) => {
+      onglet.classList.toggle("retard", reste.some((a) => a.echeance && a.echeance < isoJour(new Date())));
+      const equipe = membresProjet().length > 1;
+      $("#taches-filtre").hidden = !equipe;
+      $$("#taches-filtre [data-pour]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.pour === "moi") === pourMoiSeulement())));
+      programmerRappels();
     },
   }),
 ];
 const rendreListes = () => LISTES.forEach((x) => x.rendre());
 const actualiserListes = () => LISTES.forEach((x) => x.actualiser());
 const ouvrirListesLocales = () => Promise.all(LISTES.map((x) => x.ouvrirLocale()));
+
+// ---- « À faire » : dates, personnes, répétition, dépense liée ----
+const TACHES = LISTES.find((x) => x.cle === "taches");
+// (fonctions déclarées avec « function » quand LISTES, plus haut, les utilise)
+function pourMoiSeulement() { return localStorage.getItem("mz_taches_pour") === "moi" && membresProjet().length > 1; }
+function membresProjet() {
+  const ids = new Set((etat.projetMembres || []).filter((x) => x.projet_id === projetCourant()).map((x) => x.user_id));
+  return etat.membres.filter((m) => m.user_id && (ids.has(m.user_id) || m.role === "admin"));
+}
+// Urgent d'abord, puis selon la date
+var GROUPES_TACHE = ["Urgent", "En retard", "Aujourd'hui", "À venir", "Sans date"];
+function rangTache(a) {
+  if (a.urgent) return 0;
+  if (!a.echeance) return 4;
+  const jour = isoJour(new Date());
+  return a.echeance < jour ? 1 : a.echeance === jour ? 2 : 3;
+}
+var REPETITIONS = { jour: "Chaque jour", semaine: "Chaque semaine", mois: "Chaque mois", an: "Chaque année" };
+const dateDe = (iso) => new Date(`${iso}T12:00:00`);
+function libDateTache(iso) {
+  const ecart = Math.round((dateDe(iso) - dateDe(isoJour(new Date()))) / 864e5);
+  if (ecart >= -1 && ecart <= 1) return ["Hier", "Aujourd'hui", "Demain"][ecart + 1];
+  const memeAnnee = iso.slice(0, 4) === String(new Date().getFullYear());
+  return new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "short", ...(memeAnnee ? {} : { year: "numeric" }) }).format(dateDe(iso));
+}
+function detailsTache(a) {
+  const d = [], retard = !a.valide_le && a.echeance && a.echeance < isoJour(new Date());
+  if (a.urgent && !a.valide_le) d.push(`<span class="urgent">Urgent</span>`);
+  if (a.echeance) d.push(`<span${retard ? ' class="retard"' : ""}>${libDateTache(a.echeance)}</span>`);
+  if (a.rappel_le && !a.valide_le) d.push(`<span class="num">${icone("i-cloche")}${fHeure.format(new Date(a.rappel_le))}</span>`);
+  if (a.repetition) d.push(REPETITIONS[a.repetition].toLowerCase());
+  if (a.assigne_a) {
+    const m = etat.membres.find((x) => x.user_id === a.assigne_a);
+    d.push(a.assigne_a === etat.moi?.user_id ? "pour moi" : `pour ${esc(m ? m.display_name || identifiant(m) : "?")}`);
+  }
+  if (a.depense) d.push(a.montant != null ? `<span class="num">${mad(a.montant)}</span>` : "dépense");
+  if (a.derniere_le) d.push(`faite le ${fDateCourte.format(new Date(a.derniere_le)).slice(0, 5)}`);
+  return d;
+}
+
+// Date suivante d'une tâche répétée. Jour et semaine : jamais dans le passé.
+// Mois et année : une seule période, pour ne pas sauter un loyer en retard.
+function echeanceSuivante(iso, repetition, jourMois) {
+  const aujourdhui = isoJour(new Date());
+  const d = dateDe(iso);
+  if (repetition === "jour" || repetition === "semaine") {
+    do d.setDate(d.getDate() + (repetition === "jour" ? 1 : 7)); while (isoJour(d) < aujourdhui);
+    return isoJour(d);
+  }
+  const an = d.getFullYear() + (repetition === "an" ? 1 : 0), mois = d.getMonth() + (repetition === "mois" ? 1 : 0);
+  const dernier = new Date(an, mois + 1, 0).getDate();
+  return isoJour(new Date(an, mois, Math.min(jourMois || d.getDate(), dernier), 12));
+}
+const heureDe = (instant) => (instant ? localISO(new Date(instant)).slice(11) : "");
+const instantRappel = (jour, heure) => (jour && heure ? new Date(`${jour}T${heure}`).toISOString() : null);
+
+// Tâche répétée : « ✓ » la remet à la prochaine date au lieu de la ranger dans « Faites »
+function refaireTache(a) {
+  if (!a.repetition || !a.echeance) return false;
+  const echeance = echeanceSuivante(a.echeance, a.repetition, a.jour_mois);
+  TACHES.modifier(a.id, { echeance, rappel_le: instantRappel(echeance, heureDe(a.rappel_le)), derniere_le: new Date().toISOString() });
+  const avant = { echeance: a.echeance, rappel_le: a.rappel_le ?? null, derniere_le: a.derniere_le ?? null };
+  if (!depenseTache(a)) toast(`Fait. Prochaine fois : ${libDateTache(echeance).toLowerCase()}`, { libelle: "Annuler", faire: () => TACHES.modifier(a.id, avant) }, 5000);
+  return true;
+}
+
+// Tâche liée à une dépense : l'opération s'ouvre déjà remplie ; la fermer sans enregistrer ne crée rien
+function depenseTache(a) {
+  if (!a.depense || !(estAdmin() || mesPfs().size)) return false;
+  // La catégorie vient de la dernière dépense qui porte le même texte (loyer, eau, électricité…)
+  const pareille = etat.operations.find((o) => o.kind === "depense" && plat(o.notes).trim() === plat(a.texte).trim());
+  ouvrirEdition(null, { kind: "depense", amount: a.montant ?? 0, wallet_id: mesPfs().has(pareille?.wallet_id) ? pareille.wallet_id : null, main_category: pareille?.main_category, category: pareille?.category, notes: a.texte });
+  $("#dlg-op-titre").textContent = "Enregistrer la dépense";
+  $("#btn-enreg-nouvelle").hidden = true;
+  if (a.montant == null) { formOp.amount.value = ""; formOp.amount.focus(); }
+  return true;
+}
+
+// Fenêtre d'ajout et de modification
+function ouvrirTache(a = null, texte = "") {
+  let d = $("#dlg-tache");
+  if (!d) {
+    d = document.createElement("dialog"); d.id = "dlg-tache"; d.className = "feuille"; d.setAttribute("aria-labelledby", "tache-titre");
+    d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+    document.body.append(d);
+  }
+  const moi = etat.moi.user_id, equipe = membresProjet();
+  // Une personne sortie du projet reste affichée tant que la tâche lui est confiée
+  const ancien = a?.assigne_a && !equipe.some((m) => m.user_id === a.assigne_a) ? etat.membres.find((m) => m.user_id === a.assigne_a) : null;
+  const personnes = [...equipe, ...(ancien ? [ancien] : [])].sort((x, y) => (y.user_id === moi) - (x.user_id === moi));
+  const choix = (v, lib, actuel) => `<option value="${esc(v)}"${v === (actuel || "") ? " selected" : ""}>${esc(lib)}</option>`;
+  d.innerHTML = `<form method="dialog" novalidate autocomplete="off">
+    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="tache-titre">${a ? "Modifier la tâche" : "Nouvelle tâche"}</h2><span class="espace-ic"></span></div>
+    <div class="feuille-corps pile">
+      <label class="champ">À faire<input name="texte" maxlength="200" dir="auto" value="${esc(a?.texte ?? texte)}" placeholder="Ex. : payer la facture d'eau"></label>
+      <div class="grille2">
+        <label class="champ">Date<input name="echeance" type="date" value="${esc(a?.echeance ?? "")}"></label>
+        <label class="champ">Rappel à<input name="heure" type="time" value="${heureDe(a?.rappel_le)}"></label>
+      </div>
+      <div class="tache-puces"><button type="button" class="pilule" data-jour="0">Aujourd'hui</button><button type="button" class="pilule" data-jour="1">Demain</button><button type="button" class="pilule" data-jour="">Sans date</button></div>
+      <div class="grille2">
+        <label class="champ"${personnes.length > 1 ? "" : " hidden"}>Pour<select name="assigne">${choix("", "Tout le monde", a?.assigne_a)}${personnes.map((m) => choix(m.user_id, m.user_id === moi ? "Moi" : m.display_name || identifiant(m), a?.assigne_a)).join("")}</select></label>
+        <label class="champ">Répéter<select name="repetition">${choix("", "Jamais", a?.repetition)}${Object.entries(REPETITIONS).map(([v, lib]) => choix(v, lib, a?.repetition)).join("")}</select></label>
+      </div>
+      <label class="tache-coche"><input type="checkbox" name="urgent"${a?.urgent ? " checked" : ""}>Urgent (en haut de la liste)</label>
+      <label class="tache-coche"><input type="checkbox" name="depense"${a?.depense ? " checked" : ""}>Proposer d'enregistrer une dépense quand c'est fait</label>
+      <label class="champ" data-montant${a?.depense ? "" : " hidden"}>Montant en MAD (facultatif)<input name="montant" inputmode="decimal" value="${a?.montant != null ? esc(ecrireMontant(Number(a.montant))) : ""}" placeholder="0,00"></label>
+      <p class="msg" role="alert"></p>
+    </div>
+    <div class="feuille-pied">${a ? `<button class="btn btn-danger" type="button" data-suppr-tache>Supprimer</button>` : ""}<span class="espace"></span><button class="btn btn-principal" type="submit">Enregistrer</button></div></form>`;
+  const f = $("form", d), msg = $(".msg", f);
+  $("[data-fermer]", d).addEventListener("click", () => d.close());
+  $("[data-suppr-tache]", d)?.addEventListener("click", () => { d.close(); TACHES.supprimer(a.id); });
+  $$("[data-jour]", d).forEach((b) => b.addEventListener("click", () => {
+    const j = new Date(); j.setDate(j.getDate() + Number(b.dataset.jour));
+    f.echeance.value = b.dataset.jour === "" ? "" : isoJour(j);
+    if (b.dataset.jour === "") { f.heure.value = ""; f.repetition.value = ""; }
+  }));
+  f.depense.addEventListener("change", () => { $("[data-montant]", d).hidden = !f.depense.checked; });
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const dire = (m, champ) => { msg.textContent = m; champ.focus(); };
+    const texteFinal = f.texte.value.trim(), heure = f.heure.value, repetition = f.repetition.value || null;
+    if (!texteFinal) return dire("Écrivez ce qu'il faut faire.", f.texte);
+    const echeance = f.echeance.value || (heure || repetition ? isoJour(new Date()) : null); // un rappel ou une répétition a besoin d'une date
+    const rappel = instantRappel(echeance, heure), brut = f.depense.checked ? f.montant.value.trim() : "";
+    if (rappel && rappel !== (a?.rappel_le ? new Date(a.rappel_le).toISOString() : null) && Date.parse(rappel) <= Date.now()) return dire("L'heure du rappel est déjà passée.", f.heure);
+    const montant = brut ? lireMontant(brut) : null;
+    if (Number.isNaN(montant)) return dire("Montant invalide.", f.montant);
+    const mensuel = repetition === "mois" || repetition === "an";
+    // Une tâche du 31 affichée le 28 février garde son 31, sauf si on change la date
+    const jour_mois = !mensuel ? null : a?.jour_mois && a.echeance === echeance ? a.jour_mois : Number(echeance.slice(8));
+    const champs = { texte: texteFinal, echeance, rappel_le: rappel, assigne_a: f.assigne.value || null, repetition, jour_mois, urgent: f.urgent.checked, depense: f.depense.checked, montant };
+    if (a) TACHES.modifier(a.id, champs); else { TACHES.ajouter(champs); $("#taches-form").reset(); }
+    // Demandé pendant l'appui : l'iPhone refuse sinon
+    if (rappel && (!champs.assigne_a || champs.assigne_a === moi)) activerRappels();
+    d.close();
+  });
+  d.showModal();
+  if (!a && !texte) f.texte.focus();
+}
+$("#taches-details").addEventListener("click", () => ouvrirTache(null, $("#taches-form").texte.value.trim()));
+$$("#taches-filtre [data-pour]").forEach((b) => b.addEventListener("click", () => { localStorage.setItem("mz_taches_pour", b.dataset.pour); TACHES.rendre(); }));
+
+// ---- Rappels sur le téléphone ----
+// Android : programmés sur le téléphone par l'APK (plugin LocalNotifications), ils sonnent même application fermée et sans internet.
+// iPhone : envoyés par le serveur (fonction « rappels ») à l'icône installée.
+// Le rappel est pour la personne chargée de la tâche, sinon pour celle qui l'a écrite.
+const alarmes = () => window.Capacitor?.Plugins?.LocalNotifications;
+const pushPossible = () => estAppIOS && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const mesRappels = () => TACHES.toutes().filter((a) => a.rappel_le && !a.valide_le && (a.assigne_a || a.created_by) === etat.moi?.user_id && Date.parse(a.rappel_le) > Date.now());
+
+// « ok », « activer » (à demander), « refuse », « apk » (application Android trop ancienne), « icone » (iPhone : icône à refaire ou iOS trop ancien)
+async function etatRappels() {
+  if (estIOS) {
+    if (!pushPossible()) return "icone";
+    return { granted: "ok", denied: "refuse" }[Notification.permission] || "activer";
+  }
+  if (!alarmes()) return "apk";
+  const { display } = await alarmes().checkPermissions();
+  return { granted: "ok", denied: "refuse" }[display] || "activer";
+}
+async function activerRappels() {
+  try {
+    if (estIOS) { if (pushPossible() && Notification.permission === "default") await Notification.requestPermission(); await abonnerPush(); }
+    else if (alarmes()) { if ((await alarmes().checkPermissions()).display !== "granted") await alarmes().requestPermissions(); }
+  } catch (e) { console.warn(e); }
+  programmerRappels();
+}
+// iPhone : le serveur doit connaître l'adresse d'envoi de ce téléphone (refait à chaque ouverture, elle peut changer)
+let abonne = null;
+async function abonnerPush() {
+  const uid = etat.moi?.user_id;
+  if (!uid || abonne === uid || !navigator.onLine || !pushPossible() || Notification.permission !== "granted") return;
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const { data: cle, error } = await sb.rpc("mz_push_cle");
+    if (error || !cle) throw error || new Error("clé absente");
+    const octets = Uint8Array.from(atob(cle.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: octets });
+  }
+  const { endpoint, keys } = sub.toJSON();
+  const { error } = await sb.rpc("mz_push_abonner", { p_endpoint: endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth });
+  if (error) throw error;
+  abonne = uid;
+}
+// Android : identifiant numérique stable tiré de l'identifiant de la tâche
+const numeroAlarme = (id) => parseInt(id.replace(/-/g, "").slice(0, 7), 16) + 1;
+let chaineRappels = Promise.resolve();
+function programmerRappels() { chaineRappels = chaineRappels.then(majRappels).catch((e) => console.warn(e)); return chaineRappels; }
+async function majRappels() {
+  if (!etat.moi || TACHES.etat.uid !== etat.moi.user_id) return;
+  const voulus = mesRappels().sort((a, b) => Date.parse(a.rappel_le) - Date.parse(b.rappel_le)).slice(0, 100);
+  const st = await etatRappels();
+  const zone = $("#taches-rappels");
+  const [texte, bouton] = !voulus.length || st === "ok" ? [] : {
+    activer: ["Les rappels ne sont pas encore activés sur ce téléphone.", "Activer les rappels"],
+    refuse: ["Les notifications de Mizania sont bloquées. Autorisez-les dans les réglages du téléphone pour recevoir les rappels."],
+    apk: ["Installez la nouvelle version de Mizania pour recevoir les rappels sur ce téléphone."],
+    icone: ["Pour les rappels, il faut iOS 16.4 ou plus récent. Si l'iPhone est à jour, supprimez l'icône Mizania puis ajoutez-la de nouveau depuis Safari."],
+  }[st];
+  const html = texte ? `${texte}${bouton ? `<button type="button" class="btn btn-principal">${bouton}</button>` : ""}` : "";
+  if (zone.dataset.etat !== html) { zone.dataset.etat = html; zone.innerHTML = html; zone.hidden = !html; $("button", zone)?.addEventListener("click", activerRappels); }
+  if (st !== "ok") return;
+  if (estIOS) return abonnerPush();
+
+  const signature = (a) => `${Date.parse(a.rappel_le)}|${a.texte}`;
+  const prevus = new Map(((await alarmes().getPending()).notifications || []).map((n) => [n.id, n.extra?.signature]));
+  const aGarder = new Map(voulus.map((a) => [numeroAlarme(a.id), a]));
+  const aRetirer = [...prevus.keys()].filter((id) => !aGarder.has(id) || prevus.get(id) !== signature(aGarder.get(id)));
+  if (aRetirer.length) await alarmes().cancel({ notifications: aRetirer.map((id) => ({ id })) });
+  const nouveaux = [...aGarder].filter(([id, a]) => prevus.get(id) !== signature(a));
+  if (nouveaux.length) await alarmes().schedule({
+    notifications: nouveaux.map(([id, a]) => ({
+      id, title: a.texte, body: `À faire · ${nomProjet(a.projet_id)}`, channelId: "rappels",
+      schedule: { at: new Date(a.rappel_le).toISOString(), allowWhileIdle: true }, extra: { signature: signature(a), projet: a.projet_id },
+    })),
+  });
+}
+// À la déconnexion, ce téléphone ne doit plus recevoir les rappels de la personne
+async function arreterRappels() {
+  try {
+    if (alarmes()) {
+      const { notifications } = await alarmes().getPending();
+      if (notifications?.length) await alarmes().cancel({ notifications: notifications.map((n) => ({ id: n.id })) });
+    } else if (pushPossible()) {
+      const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+      if (sub) { await sb.rpc("mz_push_desabonner", { p_endpoint: sub.endpoint }); await sub.unsubscribe(); }
+    }
+  } catch (e) { console.warn(e); }
+  abonne = null;
+}
+// Appui sur une notification : ouvre la liste du bon projet, dès que les données sont là
+function ouvrirDepuisRappel(projet, essais = 40) {
+  if (!etat.projets || !etat.brut || $("#app").hidden) { if (essais) setTimeout(() => ouvrirDepuisRappel(projet, essais - 1), 250); return; }
+  if (projet && projet !== projetCourant() && etat.projets.some((p) => p.id === projet)) changerProjet(projet);
+  TACHES.ouvrir();
+}
+if (alarmes()) {
+  alarmes().createChannel({ id: "rappels", name: "Rappels", description: "Rappels de la liste « À faire »", importance: 4, vibration: true })?.catch?.((e) => console.warn(e));
+  alarmes().addListener("localNotificationActionPerformed", (e) => ouvrirDepuisRappel(e?.notification?.extra?.projet));
+}
+navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.ouvrirTaches) ouvrirDepuisRappel(e.data.projet); });
+if (new URLSearchParams(location.search).has("taches")) {
+  const projet = Number(new URLSearchParams(location.search).get("taches"));
+  history.replaceState(null, "", location.pathname + location.hash);
+  ouvrirDepuisRappel(projet);
+}
 
 // ============ Mise à jour (applications Android et iPhone) ============
 async function verifierMiseAJour() {
@@ -3646,7 +3924,7 @@ function afficherMiseAJour(version) {
 }
 verifierMiseAJour();
 setInterval(verifierMiseAJour, 5 * 60 * 1000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { verifierMiseAJour(); actualiserListes(); } });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { verifierMiseAJour(); if (etat.brut) rendreListes(); actualiserListes(); } });
 
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch((e) => console.warn(e));
 
