@@ -176,6 +176,20 @@ const soldeFamille = (id) => [...famille(id)].reduce((t, x) => t + soldeDe(x), 0
 const pfPrincipaux = () => etat.portefeuilles.filter((w) => !w.parent_id);
 // Portefeuilles où je peux saisir : le mien et ses comptes
 const mesPfs = () => (monPf() ? famille(monPf()) : new Set());
+// ============ Portefeuilles partagés (plusieurs membres choisis par l'administrateur) ============
+const racinePf = (id) => pfParId(id)?.parent_id || id;
+const partageDe = (id) => (etat.walletMembres || []).filter((x) => x.wallet_id === racinePf(id)).map((x) => x.user_id);
+const estPartage = (id) => partageDe(id).length > 0;
+const mesPartages = () => new Set(etat.portefeuilles.filter((w) => partageDe(w.id).includes(etat.moi?.user_id)).map((w) => w.id));
+// Où je peux saisir : mon portefeuille et ceux partagés avec moi
+const pfsSaisie = () => new Set([...mesPfs(), ...mesPartages()]);
+const peutSaisir = () => estAdmin() || [...pfsSaisie()].some((id) => pfParId(id)?.is_active);
+const nomMembre = (uid) => { const m = (etat.membres || []).find((x) => x.user_id === uid); return m ? m.display_name || identifiant(m) : ""; };
+// « Par Hicham » : seulement pour les opérations d'un portefeuille partagé
+const parQui = (o) => {
+  if (!estPartage(o.wallet_id) && !(o.to_wallet_id && estPartage(o.to_wallet_id))) return "";
+  return o.created_by ? `Par ${nomMembre(o.created_by) || "un ancien membre"}` : "";
+};
 // Trie : chaque portefeuille principal suivi de ses comptes
 function ordrePf(liste) {
   const ids = new Set(liste.map((w) => w.id));
@@ -191,9 +205,10 @@ const estAdmin = () => etat.moi?.role === "admin";
 const VERSION = new URL(import.meta.url).searchParams.get("v") || "dev";
 const APK_URL = "https://github.com/webgark/al-montazah/releases/latest/download/al-montazah.apk";
 const peutModifier = (op) => !op.enAttente && !op.pret_id && !(op.credit_id && !estAdmin()) && peutModifierBase(op);
-// Dupliquer = créer une nouvelle opération : il faut pouvoir saisir (admin ou membre avec portefeuille)
-const peutDupliquer = (op) => (estAdmin() || !!monPf()) && !op.pret_id && !(op.credit_id && !estAdmin());
-const peutModifierBase = (op) => estAdmin() || mesPfs().has(op.wallet_id);
+// Dupliquer = créer une nouvelle opération : il faut pouvoir saisir quelque part
+const peutDupliquer = (op) => peutSaisir() && !op.pret_id && !(op.credit_id && !estAdmin());
+// Dans un portefeuille partagé, un membre ne modifie que ses propres opérations (même règle dans la base)
+const peutModifierBase = (op) => estAdmin() || mesPfs().has(op.wallet_id) || (op.created_by === etat.moi?.user_id && mesPartages().has(op.wallet_id));
 // ============ Projets ============
 const projetCourant = () => {
   const id = Number(localStorage.getItem("mz_projet")) || 1;
@@ -271,6 +286,7 @@ function changerProjet(id) {
   localStorage.setItem("mz_projet", String(id));
   appliquerProjet();
   etat.accueilPf = monPf() ? String(monPf()) : "";
+  construireNav();
   location.hash = "#/accueil";
   routeur();
 }
@@ -688,7 +704,7 @@ async function charger() {
       chargerTout("transaction_photos", "id,transaction_id,path", null),
     ]);
     for (const r of [pf, soldes, cats, membres]) if (r.error) throw r.error;
-    const [terr, cre, ech, fin, proj, pm, prt, ico] = await Promise.all([
+    const [terr, cre, ech, fin, proj, pm, prt, ico, wm] = await Promise.all([
       sb.from("terrains").select("*").order("id"),
       sb.from("credits").select("*").order("id"),
       sb.from("credit_echeances").select("credit_id,n,date_echeance,mensualite,capital,interets,tva,assurance,capital_restant,statut").order("credit_id").order("n"),
@@ -697,9 +713,11 @@ async function charger() {
       sb.from("projet_membres").select("*"),
       sb.from("prets").select("*").order("id"),
       sb.from("categorie_icones").select("projet_id,main,icone"),
+      sb.from("wallet_membres").select("wallet_id,user_id"),
     ]);
     etat.catIcones = ico.data || [];
     etat.projetMembres = pm.data || [];
+    etat.walletMembres = wm.data || [];
     etat.prets = prt.data || [];
     etat.projets = proj.data?.length ? proj.data : [{ id: 1, nom: "Al Montazah" }];
     etat.terrains = terr.data || []; etat.credits = cre.data || []; etat.echeances = ech.data || []; etat.financements = fin.data || [];
@@ -713,7 +731,7 @@ async function charger() {
     etat.photos = new Map();
     photos.forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
     etat.horsLigne = false;
-    cacheEcrire(`donnees-${etat.moi.user_id}`, { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, membres: etat.membres, photos: photos, exclus: [...etat.pfExclus], terrains: etat.terrains, credits: etat.credits, echeances: etat.echeances, financements: etat.financements, prets: etat.prets, catIcones: etat.catIcones, projets: etat.projets, projetMembres: etat.projetMembres, le: Date.now() });
+    cacheEcrire(`donnees-${etat.moi.user_id}`, { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, membres: etat.membres, photos: photos, exclus: [...etat.pfExclus], terrains: etat.terrains, credits: etat.credits, echeances: etat.echeances, financements: etat.financements, prets: etat.prets, catIcones: etat.catIcones, projets: etat.projets, projetMembres: etat.projetMembres, walletMembres: etat.walletMembres, le: Date.now() });
     $("#sous-titre").textContent = sousTitre();
   } catch (e) {
     const snap = estErreurReseau(e) ? await cacheLire(`donnees-${etat.moi.user_id}`) : null;
@@ -725,6 +743,7 @@ async function charger() {
       etat.pfExclus = new Set(snap.exclus || []);
       etat.projets = snap.projets || [{ id: 1, nom: "Al Montazah" }];
       etat.projetMembres = snap.projetMembres || [];
+      etat.walletMembres = snap.walletMembres || [];
       etat.prets = snap.prets || [];
       etat.catIcones = snap.catIcones || [];
       etat.photos = new Map();
@@ -734,6 +753,7 @@ async function charger() {
   }
   await appliquerFile();
   filtrerProjet();
+  construireNav();   // le bouton + dépend des portefeuilles, connus seulement maintenant
   majEtatSync();
   await ouvrirListeLocale();
   actualiserAchats();
@@ -764,13 +784,12 @@ const ROUTES = {
 };
 
 function construireNav() {
-  const peutSaisir = estAdmin() || !!monPf();
   const lien = (r) => `<a href="#/${r}" data-route="${r}">${icone(ROUTES[r].ic)}<span>${ROUTES[r].titre}</span></a>`;
   $("#nav").innerHTML = ["accueil", "bord", "stats", "portefeuilles", "operations", "categories", "credits", "prets", "contributions", ...(estAdmin() ? ["projets", "admin"] : []), "compte"].map(lien).join("");
   $("#nav-bas").innerHTML = `${lien("accueil")}${lien("stats")}
-    ${peutSaisir ? `<button class="fab" type="button" data-nouvelle aria-label="Nouvelle opération">${icone("i-plus")}</button>` : "<span></span>"}
+    ${peutSaisir() ? `<button class="fab" type="button" data-nouvelle aria-label="Nouvelle opération">${icone("i-plus")}</button>` : "<span></span>"}
     ${lien("portefeuilles")}${lien("plus")}`;
-  $$("[data-nouvelle]").forEach((b) => { b.hidden = !peutSaisir; b.onclick = () => ouvrirEdition(); });
+  $$("[data-nouvelle]").forEach((b) => { b.hidden = !peutSaisir(); b.onclick = () => ouvrirEdition(); });
 }
 
 window.addEventListener("hashchange", routeur);
@@ -817,6 +836,7 @@ function ligneOp(o, wid) {
   const sous = [
     o.kind === "depense" && o.category && o.category !== o.main_category ? esc(o.main_category) : "",
     o.kind !== "transfert" ? esc(nomPf(o.wallet_id)) : "Transfert",
+    parQui(o) ? `<b class="op-par">${esc(parQui(o))}</b>` : "",
     o.notes ? `<bdi>${esc(o.notes.split("\n")[0])}</bdi>` : "",
   ].filter(Boolean).join(" · ");
   const attente = o.enAttente ? `<span class="badge-attente${o.erreurSync ? " erreur" : ""}">${o.erreurSync ? "Refusée" : "En attente"}</span> ` : "";
@@ -1206,6 +1226,51 @@ async function supprimerPf(id) {
   await rafraichir();
 }
 
+// ============ Partager un portefeuille (admin) ============
+// Personnes dont c'est le portefeuille personnel : celui-là ne se partage pas
+const proprietairesPf = (id) => etat.membres.filter((m) => (etat.projetMembres || []).some((x) => x.projet_id === projetCourant() && x.user_id === m.user_id && x.wallet_id === id) || pfParId(id)?.proprietaire === m.user_id);
+function ouvrirPartage(id) {
+  const w = pfParId(id);
+  if (!w || !estAdmin()) return;
+  const actuels = new Set(partageDe(id));
+  const dansProjet = new Set(etat.projetMembres.filter((x) => x.projet_id === projetCourant()).map((x) => x.user_id));
+  // L'administrateur a déjà accès à tout : inutile de le cocher
+  const personnes = etat.membres.filter((m) => dansProjet.has(m.user_id) && (m.role !== "admin" || actuels.has(m.user_id)));
+  let d = $("#dlg-partage");
+  if (!d) {
+    d = document.createElement("dialog"); d.id = "dlg-partage"; d.className = "feuille"; d.setAttribute("aria-labelledby", "part-titre"); document.body.append(d);
+    d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+  }
+  d.innerHTML = `<form novalidate>
+    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="part-titre">Membres de «\u00a0${esc(w.name)}\u00a0»</h2><span class="espace-ic"></span></div>
+    <div class="feuille-corps pile">
+      ${personnes.length ? `<p class="aide">Cochez les personnes qui peuvent saisir dans ce portefeuille. Chacune modifie et supprime seulement ses propres opérations ; l'administrateur peut tout modifier.</p>
+      <div class="part-liste">${personnes.map((m) => {
+        const nom = m.display_name || identifiant(m);
+        const perso = etat.projetMembres.find((x) => x.projet_id === projetCourant() && x.user_id === m.user_id)?.wallet_id;
+        return `<label class="part-membre"><span class="av">${esc(initiales(nom))}</span><span class="part-txt"><strong>${esc(nom)}</strong><small>${perso ? `Portefeuille personnel : ${esc(nomPf(perso))}` : "Pas de portefeuille personnel"}</small></span><input type="checkbox" name="membre" value="${m.user_id}" ${actuels.has(m.user_id) ? "checked" : ""}></label>`;
+      }).join("")}</div>` : `<p class="aide">Aucun autre membre dans le projet « ${esc(nomProjet())} ». Ajoutez d'abord des personnes au projet, puis revenez ici.</p>`}
+      <p class="msg" role="alert"></p>
+    </div>
+    <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Fermer</button>
+      ${personnes.length ? `<button class="btn btn-principal" type="submit">Enregistrer</button>` : `<a class="btn btn-principal" href="#/admin" data-fermer>Ajouter des membres</a>`}</div></form>`;
+  $$("[data-fermer]", d).forEach((b) => b.addEventListener("click", () => d.close()));
+  $("form", d).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = $(".msg", d), btn = $("[type=submit]", d);
+    if (!navigator.onLine) { msg.textContent = "Connexion internet nécessaire."; return; }
+    const choisis = $$("input[name=membre]:checked", d).map((x) => x.value);
+    msg.textContent = ""; btn.disabled = true;
+    const { error } = await sb.rpc("mz_partager_portefeuille", { p_wallet: id, p_users: choisis });
+    btn.disabled = false;
+    if (error) { msg.textContent = erreur(error); return; }
+    d.close(); vibrer();
+    toast(choisis.length ? `« ${w.name} » partagé avec ${choisis.length} membre${choisis.length > 1 ? "s" : ""}` : actuels.size ? `« ${w.name} » n'est plus partagé` : "Aucun membre choisi : portefeuille non partagé");
+    await rafraichir();
+  });
+  d.showModal();
+}
+
 // ============ Vue : Portefeuilles ============
 function vuePortefeuilles() {
   const solde = soldeFamille;
@@ -1220,6 +1285,8 @@ function vuePortefeuilles() {
       ${liste.map((w) => {
         const depMois = etat.operations.filter((o) => estSortie(o) && dansPf(o.wallet_id, w.id) && new Date(o.occurred_at) >= mois).reduce((t, o) => t + Number(o.amount), 0);
         const membres = etat.membres.filter((m) => etat.projetMembres.some((x) => x.projet_id === projetCourant() && x.user_id === m.user_id && x.wallet_id === w.id) || m.proprietaire === w.id).map((m) => m.display_name || identifiant(m).split("@")[0]);
+        const partage = estPartage(w.id);
+        if (partage) membres.push(...partageDe(w.id).map(nomMembre).filter((n) => n && !membres.includes(n)));
         const exclu = estExclu(w.id);
         const comptes = comptesDe(w.id);
         const prete = (etat.prets || []).filter((x) => dansPf(x.wallet_id, w.id)).reduce((t, x) => t + Math.max(0, resumePret(x).reste), 0);
@@ -1227,27 +1294,29 @@ function vuePortefeuilles() {
           <button class="pf-oeil" type="button" data-oeil="${w.id}" aria-pressed="${exclu}" aria-label="${exclu ? "Compter" : "Ne pas compter"} ${esc(w.name)} dans le total" title="${exclu ? "Compter dans le total" : "Ne pas compter dans le total"}">${icone(exclu ? "i-oeil-barre" : "i-oeil")}</button>
           ${estAdmin() && pfSupprimable(w.id) ? `<button class="pf-suppr" type="button" data-suppr-pf="${w.id}" aria-label="Supprimer ${esc(w.name)}" title="Supprimer ce portefeuille vide">${icone("i-trash")}</button>` : ""}
           <button class="pf-lien" type="button" data-pf="${w.id}">
-          <div class="pf-haut"><span class="av">${esc(initiales(w.name))}</span><strong>${esc(w.name)}</strong>${w.id === monPf() ? '<span class="badge">Le mien</span>' : !w.is_active ? '<span class="badge">Inactif</span>' : ""}</div>
+          <div class="pf-haut"><span class="av">${esc(initiales(w.name))}</span><strong>${esc(w.name)}</strong>${w.id === monPf() ? '<span class="badge">Le mien</span>' : partage && w.is_active ? `<span class="badge">${mesPartages().has(w.id) ? "Partagé avec moi" : "Partagé"}</span>` : !w.is_active ? '<span class="badge">Inactif</span>' : ""}</div>
           <div><div class="pf-solde num"><span class="pf-montant">${nf.format(solde(w.id))}</span><small>${DEVISE}</small></div><div style="font-size:.8rem;opacity:.85">${exclu ? "Non compté dans le total" : comptes.length ? `Total de ${comptes.length} compte${comptes.length > 1 ? "s" : ""}` : "Solde disponible"}${prete > 0 ? ` · ${court(prete)} prêtés` : ""}</div></div>
           <div class="pf-bas"><span>Ce mois : −${court(depMois)}</span><span>${membres.length ? esc(membres.join(", ")) : "Aucun membre"}</span></div>
         </button>${comptes.length ? `<div class="pf-comptes">${[...comptes, ...(soldeDe(w.id) ? [{ id: w.id, name: "Non réparti", is_active: true }] : [])].map((c) =>
-          `<button type="button" class="pf-compte ${c.is_active ? "" : "inactif"}" data-compte-pf="${c.id}"><span>${esc(c.name)}</span><strong class="num">${nf.format(soldeDe(c.id))}</strong></button>`).join("")}</div>` : ""}</div>`;
+          `<button type="button" class="pf-compte ${c.is_active ? "" : "inactif"}" data-compte-pf="${c.id}"><span>${esc(c.name)}</span><strong class="num">${nf.format(soldeDe(c.id))}</strong></button>`).join("")}</div>` : ""}${estAdmin() && w.is_active && !proprietairesPf(w.id).length ? `<button class="pf-partager" type="button" data-partage="${w.id}">${icone("i-users")}${partage ? "Gérer les membres" : "Partager avec des membres"}</button>` : ""}</div>`;
       }).join("")}
     </div>
     ${estAdmin() ? `<form id="form-pf-rapide" class="carte pf-ajout">
       <label class="champ" style="flex:1">Nouveau portefeuille ou compte<input name="name" required maxlength="40" placeholder="Ex. : Caisse, CIH, Espèce" autocomplete="off"></label>
-      <label class="champ" style="flex:1">Dans<select name="parent"><option value="">— Portefeuille séparé —</option>${pfPrincipaux().filter((w) => w.is_active).map((w) => `<option value="${w.id}">Compte de ${esc(w.name)}</option>`).join("")}</select></label>
+      <label class="champ" style="flex:1">Dans<select name="parent"><option value="">— Portefeuille séparé —</option><option value="partage">Portefeuille partagé entre membres</option>${pfPrincipaux().filter((w) => w.is_active).map((w) => `<option value="${w.id}">Compte de ${esc(w.name)}</option>`).join("")}</select></label>
       <button class="btn btn-principal" type="submit">${icone("i-plus")}Ajouter</button>
     </form>` : ""}`;
   $("#form-pf-rapide")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const nom = e.target.name.value.trim(), parent = Number(e.target.parent.value) || null;
+    const nom = e.target.name.value.trim(), parent = Number(e.target.parent.value) || null, partager = e.target.parent.value === "partage";
     if (!navigator.onLine) return toast("Connexion internet nécessaire");
-    const { error } = await sb.from("wallets").insert({ name: nom, projet_id: projetCourant(), ...(parent ? { parent_id: parent } : {}) });
+    const { data: cree, error } = await sb.from("wallets").insert({ name: nom, projet_id: projetCourant(), ...(parent ? { parent_id: parent } : {}) }).select("id").single();
     if (error) return toast(error.code === "23505" ? "Ce nom existe déjà dans ce projet" : erreur(error));
     toast(parent ? `Compte « ${nom} » ajouté à ${nomPf(parent)}` : `Portefeuille « ${nom} » ajouté`); await rafraichir();
+    if (partager) ouvrirPartage(cree.id);
   });
   $$("[data-oeil]").forEach((b) => b.addEventListener("click", async () => { await basculerExclu(b.dataset.oeil); vuePortefeuilles(); }));
+  $$("[data-partage]").forEach((b) => b.addEventListener("click", () => ouvrirPartage(Number(b.dataset.partage))));
   $$("[data-suppr-pf]").forEach((b) => b.addEventListener("click", () => supprimerPf(Number(b.dataset.supprPf))));
   $$("[data-pf], [data-compte-pf]").forEach((b) => b.addEventListener("click", () => {
     etat.filtres = { ...filtresVides(), wallet: b.dataset.pf || b.dataset.comptePf };
@@ -1452,7 +1521,7 @@ function analyserRecherche(q) {
       crit.push((o) => Math.abs(Number(o.amount) - n) < 0.005 || plat(o.notes).includes(txt));
     } else {
       const txt = plat(mot);
-      crit.push((o) => plat(`${o.notes ?? ""} ${o.category ?? ""} ${o.main_category ?? ""} ${nomPf(o.wallet_id)} ${o.to_wallet_id ? nomPf(o.to_wallet_id) : ""} ${TYPES[o.kind]}`).includes(txt));
+      crit.push((o) => plat(`${o.notes ?? ""} ${o.category ?? ""} ${o.main_category ?? ""} ${nomPf(o.wallet_id)} ${o.to_wallet_id ? nomPf(o.to_wallet_id) : ""} ${TYPES[o.kind]} ${parQui(o)}`).includes(txt));
     }
   }
   return (o) => crit.every((c) => c(o));
@@ -2654,7 +2723,7 @@ let photosASupprimer = [];  // {id, path}
 
 function remplirSelectPf(select, { seulementMien = false, vide = false } = {}) {
   const liste = etat.portefeuilles.filter((w) => w.is_active || (opEnCours && [opEnCours.wallet_id, opEnCours.to_wallet_id].includes(w.id)));
-  const choix = ordrePf(seulementMien ? liste.filter((w) => mesPfs().has(w.id)) : liste);
+  const choix = ordrePf(seulementMien ? liste.filter((w) => pfsSaisie().has(w.id)) : liste);
   select.innerHTML = (vide ? '<option value="">— Choisir —</option>' : "") + choix.map((w) => `<option value="${w.id}">${esc(nomPf(w.id))}${comptesDe(w.id).length ? " (sans compte)" : ""}</option>`).join("");
 }
 
@@ -2879,8 +2948,25 @@ function ouvrirEdition(op = null, modele = null) {
 }
 
 $$("input[name=kind]", formOp).forEach((r) => r.addEventListener("change", majTypeOp));
+// Membre avec plusieurs portefeuilles (le sien + partagés) : gros boutons pour choisir lequel est utilisé
+function rendreChoixPf() {
+  const zone = $("#choix-pf"), id = Number(formOp.wallet_id.value), racine = racinePf(id);
+  const options = new Set([...formOp.wallet_id.options].map((o) => Number(o.value)));
+  const choix = estAdmin() ? [] : [...new Set([...options].map(racinePf))].map(pfParId).filter(Boolean);
+  zone.hidden = choix.length < 2;
+  formOp.wallet_id.closest("label").hidden = !zone.hidden;   // les boutons remplacent la liste
+  if (zone.hidden) { zone.innerHTML = ""; return; }
+  zone.innerHTML = `<span class="lib">Quel portefeuille ?</span><div class="choix-compte-liste">${choix.map((w) => `<button type="button" class="compte-puce" role="radio" aria-checked="${w.id === racine}" data-choix-pf="${w.id}"><strong>${esc(w.name)}</strong><small>${estPartage(w.id) ? "Partagé" : "Personnel"} · <span class="num">${court(soldeFamille(w.id))}</span></small></button>`).join("")}</div>`;
+  $$("[data-choix-pf]", zone).forEach((b) => b.addEventListener("click", () => {
+    const w = Number(b.dataset.choixPf);
+    if (w === racine) return;
+    const compte = comptesDe(w).find((c) => c.is_active && options.has(c.id));
+    formOp.wallet_id.value = compte ? compte.id : w; vibrer(); rendreComptes();
+  }));
+}
 // Choix du compte (Barid, CIH, Espèce…) quand le portefeuille est divisé
 function rendreComptes() {
+  rendreChoixPf();
   const zone = $("#choix-compte"), id = Number(formOp.wallet_id.value);
   const w = pfParId(id), racine = w?.parent_id || id;
   const comptes = comptesDe(racine).filter((c) => (c.is_active || c.id === id) && [...formOp.wallet_id.options].some((o) => o.value === String(c.id)));
@@ -2987,7 +3073,7 @@ $("#btn-supprimer-op").addEventListener("click", () => {
 // ============ Vue : Administration ============
 function vueAdmin() {
   const pid = projetCourant();
-  const optsPf = (sel) => `<option value="">— Aucun —</option>${etat.portefeuilles.filter((w) => !w.parent_id || w.id === sel).map((w) => `<option value="${w.id}" ${w.id === sel ? "selected" : ""}>${esc(w.name)}</option>`).join("")}`;
+  const optsPf = (sel) => `<option value="">— Aucun —</option>${etat.portefeuilles.filter((w) => (!w.parent_id && !estPartage(w.id)) || w.id === sel).map((w) => `<option value="${w.id}" ${w.id === sel ? "selected" : ""}>${esc(w.name)}</option>`).join("")}`;
   const liens = etat.projetMembres.filter((x) => x.projet_id === pid);
   const membresProjet = etat.membres.filter((m) => liens.some((x) => x.user_id === m.user_id)).map((m) => ({ ...m, wallet_id: liens.find((x) => x.user_id === m.user_id).wallet_id }));
   const autres = etat.membres.filter((m) => !liens.some((x) => x.user_id === m.user_id));
