@@ -1169,7 +1169,7 @@ function vueBord() {
       <div class="carte-tete"><h2>Budget du projet</h2>${estAdmin() ? `<button class="btn btn-petit" type="button" id="bd-budget">${icone("i-edit")}Modifier</button>` : ""}</div>
       <div class="bord-reste"><span>${reste >= 0 ? "Reste" : "Dépassement"}</span><strong class="num ${reste >= 0 ? "" : "neg"}">${nf.format(Math.abs(reste))} <small>${DEVISE}</small></strong></div>
       <div class="piste bord-piste" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(util))}" aria-label="Budget utilisé"><div class="rempli" style="width:${Math.min(100, util)}%;background:${coulBudget}"></div></div>
-      <div class="bord-ligne"><span>Dépensé <strong class="num">${court(totalTout)}</strong></span><span><strong style="color:${coulBudget}">${util < 10 ? nf1.format(util) : Math.round(util)} %</strong> utilisé</span><span>Budget <strong class="num">${court(budget)}</strong></span></div>
+      <div class="bord-ligne"><span>Dépensé <strong class="num">${court(totalTout)}</strong></span><span>Utilisé <strong style="color:${coulBudget}">${util < 10 ? nf1.format(util) : Math.round(util)} %</strong></span><span>Budget <strong class="num">${court(budget)}</strong></span></div>
     </section>`
     : estAdmin() ? `<section class="carte bord-budget bord-sans"><p class="aide">Aucun budget défini pour ${esc(nomProjet())}. Fixez-en un pour voir ce qui reste.</p><button class="btn btn-petit btn-principal" type="button" id="bd-budget">${icone("i-plus")}Définir un budget</button></section>` : "";
 
@@ -1603,10 +1603,10 @@ function vueOperations() {
   $("#vue").innerHTML = `
     <form id="filtres" role="search" class="pile recherche-form">
       <div class="recherche-barre">
-        <label class="recherche-champ">${icone("i-search")}<input type="search" name="q" placeholder="Montant, note, catégorie…" dir="auto" enterkeyhint="search" autocomplete="off" aria-label="Rechercher"></label>
+        <label class="recherche-champ">${icone("i-search")}<input type="search" name="q" placeholder="Montant, note…" dir="auto" enterkeyhint="search" autocomplete="off" aria-label="Rechercher"></label>
         <button class="btn btn-petit${nb ? " actif" : ""}" type="button" id="btn-filtres" aria-expanded="${etat.filtresOuverts}" aria-controls="filtres-plus">Filtres${nb ? ` (${nb})` : ""}</button>
       </div>
-      <p class="aide recherche-aide">Ex. : <button type="button" data-ex="1500">1500</button> · <button type="button" data-ex=">5000">&gt;5000</button> · <button type="button" data-ex="1000-3000">1000-3000</button> · <button type="button" data-ex="ciment">ciment</button></p>
+      <p class="aide recherche-aide">Ex. : <button type="button" data-ex="1500">1500</button> <button type="button" data-ex=">5000">&gt;5000</button> <button type="button" data-ex="1000-3000">1000-3000</button> <button type="button" data-ex="ciment">ciment</button></p>
       <section class="carte filtres" id="filtres-plus" ${etat.filtresOuverts ? "" : "hidden"}>
         <label class="champ">Portefeuille<select name="wallet"><option value="">Tous</option>${ordrePf(etat.portefeuilles).map((w) => `<option value="${w.id}">${w.parent_id ? "\u00a0\u00a0\u21b3 " + esc(w.name) : esc(w.name)}</option>`).join("")}</select></label>
         <label class="champ">Type<select name="kind"><option value="">Tous</option>${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
@@ -1726,7 +1726,7 @@ function vueCategories() {
   $("#vue").innerHTML = `
     <section class="carte cat-resume">
       <div class="cat-resume-haut"><div><p class="aide">Dépenses · ${esc(PERIODES_CAT[etat.catPeriode])}</p><p class="cat-total num">${mad(total)}</p></div>
-        <p class="aide" style="text-align:end">${blocs.length} catégories<br>${deps.length} opérations</p></div>
+        <p class="aide">${blocs.length} catégories · ${deps.length} opérations</p></div>
       <div class="cat-filtres" role="group" aria-label="Période">${Object.entries(PERIODES_CAT).map(([k, v]) => `<button class="pilule" type="button" data-periode="${k}" aria-pressed="${etat.catPeriode === k}">${v}</button>`).join("")}</div>
       <label class="cat-recherche">${icone("i-search")}<input id="cat-q" type="search" placeholder="Chercher une catégorie…" value="${esc(etat.catRecherche || "")}" aria-label="Chercher une catégorie"></label>
       ${total > 0 ? `<div class="cat-barre-pile" aria-hidden="true">${blocs.filter((b) => b.t > 0).map((b) => `<span style="flex:${b.t};background:${styleMain(b.m)[1]}" title="${esc(b.m)}"></span>`).join("")}</div>` : ""}
@@ -1816,7 +1816,7 @@ function ouvrirEditionCat({ main = "", sous, renommer = false }) {
       <label class="champ">Catégorie principale<input name="main" list="dl-main" required value="${esc(main)}" autocomplete="off"></label>
       ${mode !== "main" ? `<label class="champ">Sous-catégorie<input name="name" required value="${esc(sous ?? "")}" autocomplete="off"></label>` : ""}
       ${avecIcone ? `<div class="champ ico-champ"><span>Icône</span>
-        <label class="cat-recherche">${icone("i-search")}<input id="ico-q" type="search" placeholder="Chercher une icône (ex : jeux, café…)" autocomplete="off" dir="auto" aria-label="Chercher une icône"></label>
+        <label class="cat-recherche">${icone("i-search")}<input id="ico-q" type="search" placeholder="Chercher (jeux, café…)" autocomplete="off" dir="auto" aria-label="Chercher une icône"></label>
         <div class="ico-grille" role="radiogroup" aria-label="Icône">${DEVINE_CAT.map(([ic, coul, , nom]) => `<button type="button" class="ico-btn" role="radio" aria-checked="false" data-ic="${ic}" style="--c:${coul}" title="${esc(nom)}"><span class="ico-rond">${icone(ic)}</span><span class="ico-nom">${esc(nom)}</span></button>`).join("")}</div>
         <p class="aide ico-vide" hidden>Aucune icône trouvée. Essayez un autre mot.</p></div>` : ""}
       <datalist id="dl-main">${existantes.map((m) => `<option value="${esc(m)}">`).join("")}</datalist>
@@ -2289,7 +2289,7 @@ function vueProjets() {
           <div><span class="aide">Solde des portefeuilles</span><strong class="num">${mad(s.solde)}</strong></div>
         </div>
         <div class="projet-actions">
-          ${actuel ? "" : `<button class="btn btn-principal" type="button" data-ouvrir-projet="${p.id}">Ouvrir ce projet</button>`}
+          ${actuel ? "" : `<button class="pilule pilule-pleine" type="button" data-ouvrir-projet="${p.id}">Ouvrir ce projet</button>`}
           ${admin ? `<button class="pilule" type="button" data-renommer-projet="${p.id}">${icone("i-edit")}Renommer</button>` : ""}
           ${admin && p.id !== 1 ? `<button class="pilule pilule-danger" type="button" data-suppr-projet="${p.id}">${icone("i-trash")}Supprimer</button>` : ""}
         </div>
@@ -2728,7 +2728,7 @@ async function ouvrirDetail(id) {
       ${o.notes ? `<div class="det-notes" dir="auto">${esc(o.notes)}</div>` : ""}
       ${photos.length ? `<div><p class="champ-titre">Photos (${photos.length})</p><div class="photos" id="det-photos">${photos.map((p) => `<div class="photo"><img data-path="${esc(p.path)}" alt="Justificatif"></div>`).join("")}</div></div>` : ""}
     </div>
-    <div class="feuille-pied"><span class="espace"></span><button class="btn" type="button" data-fermer>Fermer</button>
+    <div class="feuille-pied">${o.enAttente || o.pret_id || peutDupliquer(o) || peutModifier(o) ? "" : `<button class="btn" type="button" data-fermer>Fermer</button>`}
       ${o.enAttente ? `<button class="btn btn-danger" type="button" id="det-annuler">${icone("i-trash")}Supprimer</button>` : ""}
       ${o.pret_id ? `<button class="btn btn-principal" type="button" id="det-pret">${icone("c-pret")}Voir le prêt</button>` : ""}
       ${peutDupliquer(o) ? `<button class="btn" type="button" id="det-dupliquer">${icone("i-copie")}Dupliquer</button>` : ""}
@@ -3136,9 +3136,9 @@ function vueAdmin() {
           <div class="membre-tete"><span class="av">${esc(initiales(m.display_name || identifiant(m)))}</span><div><strong>${esc(m.display_name || "Sans nom")}</strong><span>${m.username ? "Identifiant : " + esc(m.username) : esc(m.email) + " (pas encore d'identifiant)"}</span></div></div>
           <div class="membre-champs">
             <label class="champ">Nom<input name="display_name" value="${esc(m.display_name)}"></label>
-            <label class="champ">Identifiant de connexion<input name="username" value="${esc(m.username || "")}" autocapitalize="none" spellcheck="false" placeholder="ex. hicham"></label>
+            <label class="champ">Identifiant<input name="username" value="${esc(m.username || "")}" autocapitalize="none" spellcheck="false" placeholder="ex. hicham"></label>
             <label class="champ">Portefeuille<select name="wallet_id">${optsPf(m.wallet_id)}</select></label>
-            <label class="champ">Rôle<select name="role" ${m.user_id === etat.moi.user_id ? "disabled" : ""}><option value="membre">Membre</option><option value="admin" ${m.role === "admin" ? "selected" : ""}>Administrateur</option></select></label>
+            <label class="champ">Rôle<select name="role" ${m.user_id === etat.moi.user_id ? "disabled" : ""}><option value="membre">Membre</option><option value="admin" ${m.role === "admin" ? "selected" : ""}>Admin</option></select></label>
           </div>
           <div class="membre-actions">
             <button class="btn btn-petit btn-principal" data-act="enregistrer" type="button">Enregistrer</button>
@@ -3294,26 +3294,29 @@ async function rechargerMoi() {
 
 // ============ Vue : Mon compte ============
 function vueCompte() {
-  $("#vue").innerHTML = `
-    <section class="carte" style="max-width:560px">
-      <div class="membre-tete" style="margin-bottom:1rem"><span class="av">${esc(initiales(etat.moi.display_name || identifiant(etat.moi)))}</span>
-        <div><strong>${esc(etat.moi.display_name || "—")}</strong><span>${etat.moi.username ? "Identifiant : " + esc(etat.moi.username) : esc(etat.moi.email)} · ${estAdmin() ? "Administrateur" : "Membre"}</span><span>${monPf() ? `Portefeuille : <strong style="display:inline">${esc(nomPf(monPf()))}</strong>` : "Aucun portefeuille attribué"}</span></div></div>
-      <div class="pile" style="margin-bottom:1.2rem">
-        <h2>Apparence</h2>
-        <div class="segment segment-3" role="radiogroup" aria-label="Apparence">
-          ${[["auto", "Automatique"], ["clair", "Clair"], ["sombre", "Sombre"]].map(([v, l]) => `<label><input type="radio" name="theme" value="${v}" ${themeChoisi() === v ? "checked" : ""}><span>${l}</span></label>`).join("")}
-        </div>
-        <p class="aide">« Automatique » suit le réglage du téléphone.</p>
+  const qui = etat.moi.display_name || identifiant(etat.moi);
+  $("#vue").innerHTML = `<div class="compte">
+    <section class="carte membre-tete"><span class="av" aria-hidden="true">${esc(initiales(qui))}</span>
+      <div><strong>${esc(qui)}</strong>
+        <span>${estAdmin() ? "Administrateur" : "Membre"} · Identifiant : <strong>${esc(identifiant(etat.moi))}</strong></span>
+        <span>${monPf() ? `Portefeuille : <strong>${esc(nomPf(monPf()))}</strong>` : "Aucun portefeuille attribué"}</span></div></section>
+    <section class="carte">
+      <h2>Apparence</h2>
+      <div class="segment segment-3" role="radiogroup" aria-label="Apparence">
+        ${[["auto", "Automatique"], ["clair", "Clair"], ["sombre", "Sombre"]].map(([v, l]) => `<label><input type="radio" name="theme" value="${v}" ${themeChoisi() === v ? "checked" : ""}><span>${l}</span></label>`).join("")}
       </div>
+      <p class="aide">« Automatique » suit le réglage du téléphone.</p>
+    </section>
+    <section class="carte">
+      <h2>Changer le mot de passe</h2>
       <form id="form-mdp" class="pile">
-        <h2>Changer le mot de passe</h2>
         <label class="champ">Nouveau mot de passe<input type="password" name="p1" minlength="6" autocomplete="new-password" required></label>
-        <label class="champ">Confirmer<input type="password" name="p2" minlength="6" autocomplete="new-password" required></label>
-        <button class="btn btn-principal" type="submit">Mettre à jour</button>
+        <label class="champ">Confirmer le mot de passe<input type="password" name="p2" minlength="6" autocomplete="new-password" required></label>
         <p class="msg" role="alert"></p>
+        <button class="btn btn-principal" type="submit">Changer le mot de passe</button>
       </form>
     </section>
-    <button class="btn btn-danger" id="btn-deconnexion" type="button" style="max-width:560px">${icone("i-logout")}Se déconnecter</button>`;
+    <button class="btn btn-danger" id="btn-deconnexion" type="button">${icone("i-logout")}Se déconnecter</button></div>`;
   $("#form-mdp").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target, msg = $(".msg", f);
