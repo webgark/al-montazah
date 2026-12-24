@@ -1,26 +1,12 @@
 // Service worker : garde l'application sur le téléphone pour qu'elle s'ouvre sans internet.
 // Les données (Supabase) ne passent pas par ici : elles sont gardées par l'application (IndexedDB).
-const CACHE = "mz-app-v2";
-const COQUILLE = ["./", "index.html", "css/style.css", "js/app.js", "js/config.js"];
-const SUPABASE_JS = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
-
-// Met en cache un module jsdelivr et ses imports (/npm/...)
-async function cacherModule(cache, url, vus = new Set(), profondeur = 0) {
-  if (vus.has(url) || profondeur > 4) return;
-  vus.add(url);
-  const r = await fetch(url);
-  if (!r.ok) return;
-  await cache.put(url, r.clone());
-  const txt = await r.text();
-  const imports = [...txt.matchAll(/["'](\/npm\/[^"']+)["']/g)].map((m) => new URL(m[1], url).href);
-  await Promise.all(imports.map((u) => cacherModule(cache, u, vus, profondeur + 1).catch(() => {})));
-}
+const CACHE = "mz-app-v3";
+const COQUILLE = ["./", "index.html", "css/style.css", "js/secours.js", "js/app.js", "js/config.js", "js/vendor/supabase-2.120.0.mjs"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     await cache.addAll(COQUILLE);
-    await cacherModule(cache, SUPABASE_JS).catch(() => {});
     await self.skipWaiting();
   })());
 });
@@ -45,9 +31,12 @@ self.addEventListener("fetch", (e) => {
   if (url.origin === self.location.origin) {
     e.respondWith((async () => {
       const cache = await caches.open(CACHE);
+      // Bibliothèques : le numéro de version est dans le nom, la copie locale est toujours la bonne
+      if (url.pathname.includes("/js/vendor/")) { const v = await cache.match(req); if (v) return v; }
       try {
         const r = await avecDelai(fetch(req), 6000);
-        if (r.ok) cache.put(req.mode === "navigate" ? "index.html" : url.origin + url.pathname, r.clone());
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);   // serveur en panne : plutôt la copie locale
+        cache.put(req.mode === "navigate" ? "index.html" : url.origin + url.pathname, r.clone());
         return r;
       } catch {
         const local = req.mode === "navigate" ? await cache.match("index.html") : await cache.match(req, { ignoreSearch: true });
@@ -57,8 +46,8 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // Bibliothèques et polices : copie locale d'abord, mise à jour en arrière-plan
-  if (["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"].includes(url.hostname)) {
+  // Polices : copie locale d'abord, mise à jour en arrière-plan
+  if (["fonts.googleapis.com", "fonts.gstatic.com"].includes(url.hostname)) {
     e.respondWith((async () => {
       const cache = await caches.open(CACHE);
       const local = await cache.match(req);
