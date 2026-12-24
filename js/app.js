@@ -458,11 +458,46 @@ async function connexionHorsLigne(email, mdp) {
 }
 
 // ============ Authentification ============
-// Le site n'est plus utilisable dans un navigateur : seulement dans l'application Android
+// Le site n'est pas utilisable dans un navigateur : seulement dans l'application Android,
+// ou sur iPhone / iPad depuis l'icône de l'écran d'accueil.
+// (iPadOS se présente comme un Mac : on le reconnaît à son écran tactile)
+const estIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const estAppIOS = estIOS && navigator.standalone === true;
+if (estIOS) {
+  document.documentElement.classList.add("ios");
+  // Empêche Safari de zoomer tout seul quand on touche un petit champ (le zoom avec deux doigts reste possible)
+  $('meta[name="viewport"]').content += ", maximum-scale=1";
+}
 function estApplication() {
+  if (estIOS) return estAppIOS;
   const natif = !!window.Capacitor?.isNativePlatform?.() || /; wv\)/.test(navigator.userAgent);
   if (natif) localStorage.setItem("mz_apk", "1");
   return natif || localStorage.getItem("mz_apk") === "1";
+}
+function afficherInstallationIOS() {
+  // L'icône garde l'adresse affichée : on retire le ?v= laissé par une mise à jour
+  if (new URLSearchParams(location.search).get("v") === VERSION) history.replaceState(null, "", location.pathname);
+  const ua = navigator.userAgent;
+  const safari = /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|DuckDuckGo|FBAN|FBAV|Instagram/.test(ua);
+  const partager = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 6.5 12 3l4 3.5M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2"/></svg>`;
+  document.body.innerHTML = `
+    <section class="auth"><div class="auth-carte">
+      <div class="marque"><span class="logo" aria-hidden="true"></span><div><strong>Al Montazah</strong><small>Suivi des dépenses du chantier</small></div></div>
+      <div><h1 style="font-size:1.25rem">Installer l'application sur ${/iPhone|iPod/.test(ua) ? "l'iPhone" : "l'iPad"}</h1>
+      <p class="aide">L'application s'ouvre ensuite depuis son icône, comme les autres.</p></div>
+      ${safari ? "" : `<div class="ios-safari"><p><strong>Ouvrez d'abord cette page dans Safari.</strong> Copiez le lien, puis collez-le dans la barre d'adresse de Safari.</p>
+        <button class="btn" type="button" id="ios-copier">Copier le lien</button></div>`}
+      <ol class="ios-etapes">
+        <li><span>Touchez <strong>Partager</strong> ${partager}<small>Si vous ne le voyez pas, touchez d'abord le bouton <strong>•••</strong> de Safari.</small></span></li>
+        <li><span>Choisissez <strong>Sur l'écran d'accueil</strong><small>Faites défiler la liste vers le bas pour le trouver.</small></span></li>
+        <li><span>Laissez <strong>Ouvrir comme app web</strong> activé (si affiché), puis touchez <strong>Ajouter</strong></span></li>
+        <li><span>Ouvrez <strong>Al Montazah</strong> depuis l'écran d'accueil et connectez-vous</span></li>
+      </ol>
+    </div></section>`;
+  $("#ios-copier")?.addEventListener("click", async (e) => {
+    const b = e.currentTarget, lien = location.origin + location.pathname;
+    try { await navigator.clipboard.writeText(lien); b.textContent = "Lien copié"; } catch { b.outerHTML = `<p class="ios-lien">${esc(lien)}</p>`; }
+  });
 }
 function afficherSeulementApk() {
   document.body.innerHTML = `
@@ -476,7 +511,7 @@ function afficherSeulementApk() {
 }
 
 async function demarrer() {
-  if (!estApplication()) { afficherSeulementApk(); return; }
+  if (!estApplication()) { estIOS ? afficherInstallationIOS() : afficherSeulementApk(); return; }
   $("#lien-apk")?.remove();
   let data = { session: null }, errSession = null;
   try { const r = await sb.auth.getSession(); data = r.data; errSession = r.error; } catch (e) { errSession = e; }
@@ -1249,9 +1284,30 @@ async function vueSauvegardes() {
   $$("[data-sauv]").forEach((b) => b.addEventListener("click", () => telechargerSauvegarde(b, Number(b.dataset.sauv), b.dataset.le)));
 }
 
+// iPhone : un fichier se garde par la feuille de partage (« Enregistrer dans Fichiers », WhatsApp, Mail…).
+// Renvoie "ok", "annule", "toucher" (Safari exige un nouvel appui) ou "impossible".
+async function partagerFichier(blob, nom) {
+  const files = [new File([blob], nom, { type: blob.type })];
+  if (!navigator.canShare?.({ files })) return "impossible";
+  try { await navigator.share({ files }); return "ok"; } catch (e) {
+    if (e.name === "AbortError") return "annule";
+    if (e.name === "NotAllowedError") return "toucher";
+    console.error(e); return "impossible";
+  }
+}
+// Sauvegardes préparées qui attendent un second appui sur leur bouton : bouton -> { blob, nom, txt }
+const fichiersPrets = new WeakMap();
+
 async function telechargerSauvegarde(bouton, id, le = null) {
   if (bouton.disabled) return;
-  const txt = bouton.innerHTML;
+  const pret = fichiersPrets.get(bouton);
+  if (pret) {
+    const res = await partagerFichier(pret.blob, pret.nom);
+    if (res === "impossible") toast("Enregistrement impossible sur ce téléphone");
+    if (res !== "toucher") { fichiersPrets.delete(bouton); bouton.innerHTML = pret.txt; }
+    return;
+  }
+  let txt = bouton.innerHTML;
   bouton.disabled = true; bouton.innerHTML = "Préparation…";
   try {
     const { data, error } = id ? await sb.rpc("mz_lire_sauvegarde", { p_id: id }) : await sb.rpc("mz_donnees");
@@ -1261,6 +1317,15 @@ async function telechargerSauvegarde(bouton, id, le = null) {
     const nom = `al-montazah-sauvegarde-${d.toISOString().slice(0, 10)}.xlsx`;
     const octets = XLSX.write(classeurSauvegarde(XLSX, data), { bookType: "xlsx", type: "array", compression: true });
     const blob = new Blob([octets], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    if (estAppIOS) {
+      const res = await partagerFichier(blob, nom);
+      if (res === "toucher") {
+        fichiersPrets.set(bouton, { blob, nom, txt });
+        txt = "Enregistrer";
+        toast("Sauvegarde prête : touchez « Enregistrer »");
+      }
+      if (res !== "impossible") return;
+    }
     const a = document.createElement("a");
     if (estApplication()) {
       // Dans l'application, le fichier passe par le stockage puis s'ouvre dans le navigateur du téléphone
@@ -1339,7 +1404,7 @@ function vuePlus() {
       ${estAdmin() ? item("#/admin", "i-users", "#7c3aed", "Administration", "Membres, accès et portefeuilles") : ""}
       ${estAdmin() ? item("#/sauvegardes", "i-download", "#0e7490", "Sauvegardes", "Copie chaque dimanche, téléchargement en Excel") : ""}
     </nav>
-    ${window.Capacitor?.isNativePlatform?.() ? "" : `<nav class="carte menu" aria-label="Application">
+    ${estIOS || window.Capacitor?.isNativePlatform?.() ? "" : `<nav class="carte menu" aria-label="Application">
       ${item(APK_URL, "i-download", "#0b7a55", "Télécharger l'application Android", "Fichier APK à installer sur le téléphone")}
     </nav>`}
     <nav class="carte menu" aria-label="Compte">
@@ -1476,16 +1541,19 @@ function rendreResultats() {
   brancherOps($("#resultats"));
 }
 
-function exporterCSV() {
+async function exporterCSV() {
   const lignes = [["Date", "Type", "Portefeuille", "Vers", "Catégorie principale", "Sous-catégorie", "Montant", "Notes", "Photos"]];
   opsFiltrees().forEach((o) => lignes.push([
     new Date(o.occurred_at).toLocaleString("fr-FR"), TYPES[o.kind], nomPf(o.wallet_id), o.to_wallet_id ? nomPf(o.to_wallet_id) : "",
     o.main_category ?? "", o.category ?? "", String(o.amount).replace(".", ","), (o.notes ?? "").replace(/\r?\n/g, " "), etat.photos.get(o.id)?.length || 0,
   ]));
   const csv = "﻿" + lignes.map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const nom = `al-montazah-operations-${new Date().toISOString().slice(0, 10)}.csv`;
+  if (estAppIOS && (await partagerFichier(blob, nom)) !== "impossible") return;
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  a.download = `al-montazah-operations-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.href = URL.createObjectURL(blob);
+  a.download = nom;
   a.click(); URL.revokeObjectURL(a.href);
 }
 
@@ -3370,7 +3438,7 @@ function rendreAchats() {
   });
 })();
 
-// ============ Mise à jour (site et application Android) ============
+// ============ Mise à jour (applications Android et iPhone) ============
 async function verifierMiseAJour() {
   try {
     const r = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" });
