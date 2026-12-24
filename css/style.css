@@ -697,7 +697,7 @@ tr[data-wallet] select[name=proprietaire]{min-width:8rem}
 .compte-puce[aria-checked="true"] small{color:var(--primaire)}
 .pf-ajout{flex-wrap:wrap}
 
-/* ===== Listes « À acheter » (à droite) et « À faire » (.gauche) : languette et volet ===== */
+/* ===== Liste « À faire » (tâches et achats) : languette et volet à droite ===== */
 /* Languette de 24 px, en bas de l'écran : elle ne cache ni le texte des cartes (qui commence à 32 px du bord)
    ni les boutons du haut des pages. */
 /* Zone de toucher plus large que la languette : le doigt part ainsi un peu avant le bord,
@@ -708,18 +708,13 @@ tr[data-wallet] select[name=proprietaire]{min-width:8rem}
 .achats-nb{font-size:.75rem;font-weight:800;line-height:1}
 .achats-voile{position:fixed;inset:0;z-index:80;background:rgba(14,22,18,.16);-webkit-backdrop-filter:blur(16px) saturate(1.5);backdrop-filter:blur(16px) saturate(1.5);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
 .achats{position:fixed;inset:0 0 0 auto;z-index:85;width:min(86vw,380px);display:flex;flex-direction:column;--verre-bord:color-mix(in srgb,var(--surface) 80%,transparent);--verre-carte:color-mix(in srgb,var(--surface) 78%,transparent);--verre-doux:color-mix(in srgb,var(--texte) 78%,var(--surface));background:color-mix(in srgb,var(--surface) 62%,transparent);border-left:1px solid var(--verre-bord);border-radius:var(--r-l) 0 0 var(--r-l);box-shadow:var(--ombre-l);transform:translateX(100%);visibility:hidden;transition:transform .25s ease-out,visibility .25s;touch-action:pan-y;outline:none;overflow:hidden}
-.achats-onglet.gauche{right:auto;left:0;justify-content:flex-start}
-.achats-onglet.gauche .achats-languette{border-radius:0 12px 12px 0}
-.achats.gauche{inset:0 auto 0 0;border-left:none;border-right:1px solid var(--verre-bord);border-radius:0 var(--r-l) var(--r-l) 0;transform:translateX(-100%)}
-@media (min-width:1024px){.achats-onglet.gauche{left:256px}} /* à côté du menu */
-.achats.gauche.ouvert,.achats.ouvert{transform:none;visibility:visible}
+.achats.ouvert{transform:none;visibility:visible}
 .achats-voile.ouvert{opacity:1;visibility:visible}
 .achats.glisse,.achats-voile.glisse{visibility:visible;transition:none}
 .achats-tete{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:calc(.8rem + env(safe-area-inset-top)) .6rem .6rem 1rem}
 .achats-form{padding:0 1rem .4rem;border-bottom:1px solid var(--ligne)}
 .achats-saisie{display:flex;gap:.5rem}
 .achats-saisie .btn{width:48px;padding:0;flex:none}
-.achats-options{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:.5rem}
 .achats-corps{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding-bottom:5rem}
 .achats-liste{list-style:none;margin:0;padding:.8rem .8rem 0;display:flex;flex-direction:column;gap:.5rem}
 .achat{display:flex;align-items:center;gap:.5rem;min-height:64px;padding:.5rem .5rem .5rem .9rem;border:1px solid var(--verre-bord);border-radius:16px;background:var(--verre-carte);box-shadow:0 2px 10px rgba(16,24,20,.08)}

@@ -280,7 +280,7 @@ function appliquerProjet() {
     bp.setAttribute("aria-label", `Projet : ${nomProjet()}. Changer de projet`);
     bp.hidden = !(estAdmin() || etat.projets.length > 1);
   }
-  rendreListes();
+  TACHES.rendre();
 }
 function changerProjet(id) {
   localStorage.setItem("mz_projet", String(id));
@@ -448,7 +448,7 @@ async function synchroniser(manuel = false) {
   if (echec) toast(`${echec} opération(s) refusée(s) : touchez-les pour voir l'erreur`);
   await rafraichir();
 }
-window.addEventListener("online", () => { etat.horsLigne = false; majEtatSync(); synchroniser(); actualiserListes(); });
+window.addEventListener("online", () => { etat.horsLigne = false; majEtatSync(); synchroniser(); TACHES.actualiser(); });
 window.addEventListener("offline", () => { etat.horsLigne = true; majEtatSync(); });
 setInterval(() => { if (etat.file?.length) synchroniser(); }, 60 * 1000);
 
@@ -805,8 +805,8 @@ async function chargerDonnees(n) {
   filtrerProjet();
   construireNav();   // le bouton + dépend des portefeuilles, connus seulement maintenant
   majEtatSync();
-  await ouvrirListesLocales();
-  actualiserListes();
+  await TACHES.ouvrirLocale();
+  TACHES.actualiser();
 }
 
 // « Sanae · Admin » : le portefeuille n'est répété que s'il porte un autre nom que la personne
@@ -3343,14 +3343,14 @@ $("#vue").addEventListener("keydown", (e) => {
 // Fermer les feuilles en touchant le fond
 [dlg, dlgDetail].forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
 
-// ============ Listes « À acheter » (volet à droite) et « À faire » (volet à gauche) ============
-// Partagées entre les membres du projet. Chaque ajout, validation ou suppression passe par une file gardée
-// sur le téléphone : les listes marchent aussi sans internet.
+// ============ Liste « À faire » : tâches et achats ensemble (volet à droite) ============
+// Partagée entre les membres du projet. Chaque ajout, validation ou suppression passe par une file gardée
+// sur le téléphone : la liste marche aussi sans internet.
 // Une suppression n'est envoyée qu'après le délai d'annulation.
 const DELAI_ANNULER = 5000;
 
 // cfg.cle sert de nom de table, de préfixe des identifiants HTML et de clé dans le cache du téléphone.
-// Colonnes communes aux deux tables : id, projet_id, texte, created_by, created_at, valide_le.
+// Colonnes attendues : id, projet_id, texte, created_by, created_at, valide_le.
 function creerListe(cfg) {
   const { cle, titre } = cfg;
   const l = { uid: null, serveur: [], file: [], ouvert: false };
@@ -3378,7 +3378,9 @@ function creerListe(cfg) {
     const [liste, file] = await Promise.all([cacheLire(`${cle}-liste-${uid}`), cacheLire(`${cle}-file-${uid}`)]);
     // Avant, une validation avait son propre type dans la file
     const attente = (file || []).map((x) => (x.type === "valide" ? { type: "modif", id: x.id, champs: { valide_le: x.valide_le } } : x));
-    Object.assign(l, { uid, serveur: liste || [], file: attente });
+    const repris = await cfg.reprendre?.(uid) || [];
+    Object.assign(l, { uid, serveur: liste || [], file: [...attente, ...repris] });
+    if (repris.length) { await garderFile(); await cfg.reprisFini(uid); }
     rendre();
   }
 
@@ -3501,8 +3503,7 @@ function creerListe(cfg) {
   }
 
   // ---- Ouverture, fermeture et glissement du volet ----
-  const fond = [$(".rail"), $(".colonne"), $("#nav-bas"), ...$$(".achats-onglet")];
-  const cote = cfg.gauche ? -1 : 1; // sens dans lequel le volet se cache
+  const fond = [$(".rail"), $(".colonne"), $("#nav-bas"), onglet];
   const glisse = (oui) => [volet, voile].forEach((el) => el.classList.toggle("glisse", oui));
 
   function basculer(ouvrir) {
@@ -3528,7 +3529,7 @@ function creerListe(cfg) {
   addEventListener("popstate", () => { if (l.ouvert && history.state?.volet !== cle) basculer(false); });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && l.ouvert) basculer(false); });
 
-  // Le volet suit le doigt : vers le centre de l'écran il sort, vers son bord il se cache
+  // Le volet suit le doigt : vers la gauche il sort, vers la droite il se cache
   let geste = null, vientDeGlisser = false;
   const debut = (e) => {
     vientDeGlisser = false;
@@ -3544,10 +3545,10 @@ function creerListe(cfg) {
       e.currentTarget.setPointerCapture(geste.id);
       glisse(true);
     }
-    geste.dx = dx * cote;
+    geste.dx = dx;
     const largeur = volet.offsetWidth;
     const cache = Math.min(largeur, Math.max(0, (l.ouvert ? 0 : largeur) + geste.dx));
-    volet.style.transform = `translateX(${cache * cote}px)`;
+    volet.style.transform = `translateX(${cache}px)`;
     voile.style.opacity = String(1 - cache / largeur);
   };
   const fin = (e) => {
@@ -3569,12 +3570,6 @@ function creerListe(cfg) {
     el.addEventListener("click", (e) => { if (vientDeGlisser) { vientDeGlisser = false; e.stopPropagation(); e.preventDefault(); } }, true);
   });
   onglet.addEventListener("click", () => basculer(true));
-  if (cfg.gauche && estIOS) {
-    // iPhone : glisser depuis le bord gauche veut dire « Retour ». On garde le geste pour la languette ;
-    // le navigateur n'envoie alors plus de « click », l'appui simple est donc traité ici.
-    onglet.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
-    onglet.addEventListener("touchend", () => { if (!vientDeGlisser && !l.ouvert) basculer(true); });
-  }
   voile.addEventListener("click", () => basculer(false));
   $(`#${cle}-fermer`).addEventListener("click", () => basculer(false));
   ul.addEventListener("click", (e) => {
@@ -3597,58 +3592,45 @@ function creerListe(cfg) {
     form.texte.focus();
   });
 
-  return { cle, etat: l, toutes, ajouter, modifier, supprimer, ouvrir: () => basculer(true), fermer: () => basculer(false), ouvrirLocale, actualiser, rendre };
+  return { cle, etat: l, toutes, ajouter, modifier, supprimer, ouvrir: () => basculer(true), ouvrirLocale, actualiser, rendre };
 }
 
-const LISTES = [
-  creerListe({
-    cle: "achats", titre: "À acheter", nom: "article", valides: "Achetés", remettre: "Remettre à acheter", supprime: "supprimé",
-    colonnes: "id,projet_id,texte,quantite,prix,created_by,created_at,valide_le",
-    details: (a) => [a.quantite && esc(a.quantite), a.prix != null && `<span class="num">≈ ${mad(a.prix)}</span>`],
-    lire: (form) => {
-      const texte = form.texte.value.trim(), brut = form.prix.value.trim();
-      const prix = brut ? lireMontant(brut) : null;
-      if (!texte) return { erreur: "Écrivez ce qu'il faut acheter.", champ: form.texte };
-      if (Number.isNaN(prix)) return { erreur: "Prix invalide.", champ: form.prix };
-      return { champs: { texte, quantite: form.quantite.value.trim() || null, prix } };
-    },
-    pied: (reste) => {
-      const total = reste.reduce((t, a) => t + Number(a.prix || 0), 0);
-      $("#achats-total").hidden = !total;
-      $("#achats-total strong").textContent = mad(total);
-    },
+const TACHES = creerListe({
+  cle: "taches", titre: "À faire", nom: "élément", valides: "Fait", remettre: "Remettre à faire", supprime: "supprimé",
+  colonnes: "id,projet_id,texte,created_by,created_at,valide_le,echeance,rappel_le,assigne_a,repetition,jour_mois,derniere_le,urgent,depense,montant,quantite",
+  lire: (form) => {
+    const texte = form.texte.value.trim();
+    return texte ? { champs: { texte } } : { erreur: "Écrivez ce qu'il faut faire ou acheter.", champ: form.texte };
+  },
+  // « Sans date » seulement s'il y a autre chose au-dessus
+  groupe: (a, liste) => (rangTache(a) === 4 && rangTache(liste[0]) === 4 ? "" : GROUPES_TACHE[rangTache(a)]),
+  trier: (a, b) => rangTache(a) - rangTache(b) || (a.echeance || "").localeCompare(b.echeance || "") || (a.rappel_le ? Date.parse(a.rappel_le) : Infinity) - (b.rappel_le ? Date.parse(b.rappel_le) : Infinity) || 0,
+  filtre: (a) => !pourMoiSeulement() || a.assigne_a === etat.moi?.user_id,
+  details: detailsTache,
+  editer: (a) => a && ouvrirTache(a),
+  valider: refaireTache,
+  apresValider: depenseTache,
+  pied: (reste, onglet) => {
+    onglet.classList.toggle("retard", reste.some((a) => a.echeance && a.echeance < isoJour(new Date())));
+    const equipe = membresProjet().length > 1;
+    $("#taches-filtre").hidden = !equipe;
+    $$("#taches-filtre [data-pour]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.pour === "moi") === pourMoiSeulement())));
+    const total = reste.reduce((t, a) => t + Number(a.montant || 0), 0);
+    $("#taches-total").hidden = !total;
+    $("#taches-total strong").textContent = mad(total);
+    programmerRappels();
+  },
+  // « À acheter » était une liste à part : ce qu'elle n'avait pas encore envoyé passe dans celle-ci
+  reprendre: async (uid) => (await cacheLire(`achats-file-${uid}`) || []).map((x) => {
+    if (x.type === "valide") return { type: "modif", id: x.id, champs: { valide_le: x.valide_le } };
+    if (x.type !== "ajout") return x;
+    const { prix, ...ligne } = x.ligne;
+    return { ...x, ligne: { ...ligne, montant: prix ?? null } };
   }),
-  creerListe({
-    cle: "taches", gauche: true, titre: "À faire", nom: "tâche", valides: "Faites", remettre: "Remettre à faire", supprime: "supprimée",
-    colonnes: "id,projet_id,texte,created_by,created_at,valide_le,echeance,rappel_le,assigne_a,repetition,jour_mois,derniere_le,urgent,depense,montant",
-    lire: (form) => {
-      const texte = form.texte.value.trim();
-      return texte ? { champs: { texte } } : { erreur: "Écrivez ce qu'il faut faire.", champ: form.texte };
-    },
-    // « Sans date » seulement s'il y a autre chose au-dessus
-    groupe: (a, liste) => (rangTache(a) === 4 && rangTache(liste[0]) === 4 ? "" : GROUPES_TACHE[rangTache(a)]),
-    trier: (a, b) => rangTache(a) - rangTache(b) || (a.echeance || "").localeCompare(b.echeance || "") || (a.rappel_le ? Date.parse(a.rappel_le) : Infinity) - (b.rappel_le ? Date.parse(b.rappel_le) : Infinity) || 0,
-    filtre: (a) => !pourMoiSeulement() || a.assigne_a === etat.moi?.user_id,
-    details: detailsTache,
-    editer: (a) => a && ouvrirTache(a),
-    valider: refaireTache,
-    apresValider: depenseTache,
-    pied: (reste, onglet) => {
-      onglet.classList.toggle("retard", reste.some((a) => a.echeance && a.echeance < isoJour(new Date())));
-      const equipe = membresProjet().length > 1;
-      $("#taches-filtre").hidden = !equipe;
-      $$("#taches-filtre [data-pour]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.pour === "moi") === pourMoiSeulement())));
-      programmerRappels();
-    },
-  }),
-];
-const rendreListes = () => LISTES.forEach((x) => x.rendre());
-const actualiserListes = () => LISTES.forEach((x) => x.actualiser());
-const ouvrirListesLocales = () => Promise.all(LISTES.map((x) => x.ouvrirLocale()));
-
+  reprisFini: (uid) => cacheEcrire(`achats-file-${uid}`, []),
+});
 // ---- « À faire » : dates, personnes, répétition, dépense liée ----
-const TACHES = LISTES.find((x) => x.cle === "taches");
-// (fonctions déclarées avec « function » quand LISTES, plus haut, les utilise)
+// (fonctions déclarées avec « function » quand TACHES, plus haut, les utilise)
 function pourMoiSeulement() { return localStorage.getItem("mz_taches_pour") === "moi" && membresProjet().length > 1; }
 function membresProjet() {
   const ids = new Set((etat.projetMembres || []).filter((x) => x.projet_id === projetCourant()).map((x) => x.user_id));
@@ -3680,7 +3662,8 @@ function detailsTache(a) {
     const m = etat.membres.find((x) => x.user_id === a.assigne_a);
     d.push(a.assigne_a === etat.moi?.user_id ? "pour moi" : `pour ${esc(m ? m.display_name || identifiant(m) : "?")}`);
   }
-  if (a.depense) d.push(a.montant != null ? `<span class="num">${mad(a.montant)}</span>` : "dépense");
+  if (a.quantite) d.push(esc(a.quantite));
+  if (a.montant != null) d.push(`<span class="num">≈ ${mad(a.montant)}</span>`);
   if (a.derniere_le) d.push(`faite le ${fDateCourte.format(new Date(a.derniere_le)).slice(0, 5)}`);
   return d;
 }
@@ -3737,9 +3720,9 @@ function ouvrirTache(a = null, texte = "") {
   const personnes = [...equipe, ...(ancien ? [ancien] : [])].sort((x, y) => (y.user_id === moi) - (x.user_id === moi));
   const choix = (v, lib, actuel) => `<option value="${esc(v)}"${v === (actuel || "") ? " selected" : ""}>${esc(lib)}</option>`;
   d.innerHTML = `<form method="dialog" novalidate autocomplete="off">
-    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="tache-titre">${a ? "Modifier la tâche" : "Nouvelle tâche"}</h2><span class="espace-ic"></span></div>
+    <div class="feuille-tete"><button class="btn-icone" type="button" data-fermer aria-label="Fermer">${icone("i-x")}</button><h2 id="tache-titre">${a ? "Modifier" : "À faire ou à acheter"}</h2><span class="espace-ic"></span></div>
     <div class="feuille-corps pile">
-      <label class="champ">À faire<input name="texte" maxlength="200" dir="auto" value="${esc(a?.texte ?? texte)}" placeholder="Ex. : payer la facture d'eau"></label>
+      <label class="champ">Quoi ?<input name="texte" maxlength="200" dir="auto" value="${esc(a?.texte ?? texte)}" placeholder="Ex. : appeler le plombier, sacs de ciment"></label>
       <div class="grille2">
         <label class="champ">Date<input name="echeance" type="date" value="${esc(a?.echeance ?? "")}"></label>
         <label class="champ">Rappel à<input name="heure" type="time" value="${heureDe(a?.rappel_le)}"></label>
@@ -3749,9 +3732,12 @@ function ouvrirTache(a = null, texte = "") {
         <label class="champ"${personnes.length > 1 ? "" : " hidden"}>Pour<select name="assigne">${choix("", "Tout le monde", a?.assigne_a)}${personnes.map((m) => choix(m.user_id, m.user_id === moi ? "Moi" : m.display_name || identifiant(m), a?.assigne_a)).join("")}</select></label>
         <label class="champ">Répéter<select name="repetition">${choix("", "Jamais", a?.repetition)}${Object.entries(REPETITIONS).map(([v, lib]) => choix(v, lib, a?.repetition)).join("")}</select></label>
       </div>
+      <div class="grille2">
+        <label class="champ">Quantité<input name="quantite" maxlength="40" dir="auto" value="${esc(a?.quantite ?? "")}" placeholder="Ex. : 20 sacs"></label>
+        <label class="champ">Prix approx. (MAD)<input name="montant" inputmode="decimal" value="${a?.montant != null ? esc(ecrireMontant(Number(a.montant))) : ""}" placeholder="0,00"></label>
+      </div>
       <label class="tache-coche"><input type="checkbox" name="urgent"${a?.urgent ? " checked" : ""}>Urgent (en haut de la liste)</label>
       <label class="tache-coche"><input type="checkbox" name="depense"${a?.depense ? " checked" : ""}>Proposer d'enregistrer une dépense quand c'est fait</label>
-      <label class="champ" data-montant${a?.depense ? "" : " hidden"}>Montant en MAD (facultatif)<input name="montant" inputmode="decimal" value="${a?.montant != null ? esc(ecrireMontant(Number(a.montant))) : ""}" placeholder="0,00"></label>
       <p class="msg" role="alert"></p>
     </div>
     <div class="feuille-pied">${a ? `<button class="btn btn-danger" type="button" data-suppr-tache>Supprimer</button>` : ""}<span class="espace"></span><button class="btn btn-principal" type="submit">Enregistrer</button></div></form>`;
@@ -3763,21 +3749,20 @@ function ouvrirTache(a = null, texte = "") {
     f.echeance.value = b.dataset.jour === "" ? "" : isoJour(j);
     if (b.dataset.jour === "") { f.heure.value = ""; f.repetition.value = ""; }
   }));
-  f.depense.addEventListener("change", () => { $("[data-montant]", d).hidden = !f.depense.checked; });
   f.addEventListener("submit", (e) => {
     e.preventDefault();
     const dire = (m, champ) => { msg.textContent = m; champ.focus(); };
     const texteFinal = f.texte.value.trim(), heure = f.heure.value, repetition = f.repetition.value || null;
-    if (!texteFinal) return dire("Écrivez ce qu'il faut faire.", f.texte);
+    if (!texteFinal) return dire("Écrivez ce qu'il faut faire ou acheter.", f.texte);
     const echeance = f.echeance.value || (heure || repetition ? isoJour(new Date()) : null); // un rappel ou une répétition a besoin d'une date
-    const rappel = instantRappel(echeance, heure), brut = f.depense.checked ? f.montant.value.trim() : "";
+    const rappel = instantRappel(echeance, heure), brut = f.montant.value.trim();
     if (rappel && rappel !== (a?.rappel_le ? new Date(a.rappel_le).toISOString() : null) && Date.parse(rappel) <= Date.now()) return dire("L'heure du rappel est déjà passée.", f.heure);
     const montant = brut ? lireMontant(brut) : null;
-    if (Number.isNaN(montant)) return dire("Montant invalide.", f.montant);
+    if (Number.isNaN(montant)) return dire("Prix invalide.", f.montant);
     const mensuel = repetition === "mois" || repetition === "an";
     // Une tâche du 31 affichée le 28 février garde son 31, sauf si on change la date
     const jour_mois = !mensuel ? null : a?.jour_mois && a.echeance === echeance ? a.jour_mois : Number(echeance.slice(8));
-    const champs = { texte: texteFinal, echeance, rappel_le: rappel, assigne_a: f.assigne.value || null, repetition, jour_mois, urgent: f.urgent.checked, depense: f.depense.checked, montant };
+    const champs = { texte: texteFinal, echeance, rappel_le: rappel, assigne_a: f.assigne.value || null, repetition, jour_mois, urgent: f.urgent.checked, depense: f.depense.checked, montant, quantite: f.quantite.value.trim() || null };
     if (a) TACHES.modifier(a.id, champs); else { TACHES.ajouter(champs); $("#taches-form").reset(); }
     // Demandé pendant l'appui : l'iPhone refuse sinon
     if (rappel && (!champs.assigne_a || champs.assigne_a === moi)) activerRappels();
@@ -3924,7 +3909,7 @@ function afficherMiseAJour(version) {
 }
 verifierMiseAJour();
 setInterval(verifierMiseAJour, 5 * 60 * 1000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { verifierMiseAJour(); if (etat.brut) rendreListes(); actualiserListes(); } });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { verifierMiseAJour(); if (etat.brut) TACHES.rendre(); TACHES.actualiser(); } });
 
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch((e) => console.warn(e));
 
