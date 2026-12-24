@@ -722,3 +722,22 @@ tr[data-wallet] select[name=proprietaire]{min-width:8rem}
 .achats-onglet{transition:opacity .15s}
 @media (prefers-color-scheme:dark){:root:not([data-theme="clair"]) .achats{--verre-bord:rgba(255,255,255,.14);--verre-carte:rgba(255,255,255,.1)}}
 :root[data-theme="sombre"] .achats{--verre-bord:rgba(255,255,255,.14);--verre-carte:rgba(255,255,255,.1)}
+
+/* ===== iPhone / iPad ===== */
+.ios-etapes{list-style:none;counter-reset:etape;margin:0;padding:0;display:flex;flex-direction:column;gap:1rem}
+.ios-etapes li{counter-increment:etape;display:flex;gap:.8rem;align-items:flex-start}
+.ios-etapes li::before{content:counter(etape);flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--primaire-f);color:var(--primaire);font-weight:800;font-size:.9rem}
+.ios-etapes li>span{padding-top:.1rem}
+.ios-etapes small{display:block;color:var(--doux);font-size:.88rem;margin-top:.15rem}
+.ios-etapes .ic{width:20px;height:20px;vertical-align:-4px;color:var(--primaire)}
+.ios-safari{background:var(--primaire-f);color:#14201b;border-radius:14px;padding:.9rem 1rem;display:flex;flex-direction:column;gap:.7rem}
+.ios-safari p{margin:0}
+.ios-lien{word-break:break-all;user-select:all;-webkit-user-select:all;font-weight:700}
+html.ios{overscroll-behavior-y:none;-webkit-text-size-adjust:100%}
+/* Les feuilles ne passent pas sous l'heure et l'encoche */
+html.ios .feuille,html.ios .feuille form{max-height:min(94dvh,calc(100dvh - env(safe-area-inset-top) - .5rem))}
+html.ios .visionneuse .btn-icone{top:calc(12px + env(safe-area-inset-top))}
+/* Safari donne aux champs date une largeur fixe et un texte centré */
+html.ios input[type=date],html.ios input[type=datetime-local]{-webkit-appearance:none;appearance:none}
+html.ios input::-webkit-date-and-time-value{text-align:left}
+html.ios .periode input.vide::-webkit-date-and-time-value{color:transparent}

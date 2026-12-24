@@ -37,6 +37,11 @@ Settings → Pages → Source : *Deploy from a branch* → `main` / `(root)`.
 
 > Dans Supabase → Authentication → URL Configuration, renseigner l'adresse du site comme *Site URL* pour que les liens de confirmation y renvoient.
 
+## iPhone / iPad
+- Dans Safari, le site affiche seulement les étapes d'installation (« Partager » → « Sur l'écran d'accueil »). L'application ne s'ouvre que depuis l'icône (`navigator.standalone`).
+- Mêmes comptes, mêmes données et même bouton « Mettre à jour » que sur Android. Les exports CSV et Excel passent par la feuille de partage.
+- Les autres navigateurs (ordinateur, Android) restent bloqués sur le téléchargement de l'APK.
+
 ## Hors ligne
 - `sw.js` garde l'application sur le téléphone (site et APK) : elle s'ouvre sans internet.
 - Les données sont gardées dans IndexedDB ; les opérations saisies sans connexion (avec photos) attendent dans une file locale et sont envoyées automatiquement au retour d'internet (colonne `cle_client` pour éviter les doublons).
