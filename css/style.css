@@ -499,7 +499,7 @@ tr[data-wallet] select[name=proprietaire]{min-width:8rem}
 .puce:active{transform:scale(.96)}
 .puce[aria-pressed="true"]{border-color:var(--primaire);background:var(--primaire-f);color:var(--primaire)}
 .puce:focus-visible{outline:2px solid var(--primaire);outline-offset:2px}
-#toast.avec-action{pointer-events:auto;display:flex;align-items:center;gap:1rem;padding-right:.5rem}
+#toast.avec-action{pointer-events:auto;width:max-content;display:flex;align-items:center;gap:1rem;padding-right:.5rem}
 #toast button{border:0;background:rgba(255,255,255,.14);color:#fff;font:inherit;font-weight:800;padding:.45rem .8rem;border-radius:9px;min-height:36px;cursor:pointer}
 @media (prefers-reduced-motion:reduce){.puce{transition:none}}
 
@@ -675,3 +675,34 @@ tr[data-wallet] select[name=proprietaire]{min-width:8rem}
 .compte-puce[aria-checked="true"]{border-color:var(--primaire);background:var(--primaire-f);box-shadow:0 0 0 1px var(--primaire) inset}
 .compte-puce[aria-checked="true"] small{color:var(--primaire)}
 .pf-ajout{flex-wrap:wrap}
+
+/* ===== Liste « À acheter » : languette et volet à droite ===== */
+/* Zone de toucher plus large que la languette : le doigt part ainsi un peu avant le bord,
+   réservé au geste « Retour » d'Android */
+.achats-onglet{position:fixed;right:0;top:calc(env(safe-area-inset-top) + 150px);z-index:25;width:48px;height:76px;padding:0;border:none;background:none;display:flex;align-items:center;justify-content:flex-end;cursor:pointer;touch-action:none}
+.achats-languette{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;width:32px;height:64px;border-radius:14px 0 0 14px;background:var(--encre);color:#fff;box-shadow:0 4px 14px rgba(16,24,20,.28)}
+.achats-languette .ic{width:19px;height:19px}
+.achats-nb{font-size:.75rem;font-weight:800;line-height:1}
+.achats-voile{position:fixed;inset:0;z-index:80;background:rgba(14,22,18,.5);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
+.achats{position:fixed;inset:0 0 0 auto;z-index:85;width:min(86vw,380px);display:flex;flex-direction:column;background:var(--surface);border-radius:var(--r-l) 0 0 var(--r-l);box-shadow:var(--ombre-l);transform:translateX(100%);visibility:hidden;transition:transform .25s ease-out,visibility .25s;touch-action:pan-y;outline:none;overflow:hidden}
+.achats-ouvert .achats{transform:none;visibility:visible}
+.achats-ouvert .achats-voile{opacity:1;visibility:visible}
+.achats-glisse .achats,.achats-glisse .achats-voile{visibility:visible;transition:none}
+.achats-tete{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:calc(.8rem + env(safe-area-inset-top)) .6rem .6rem 1rem}
+.achats-form{padding:0 1rem .4rem;border-bottom:1px solid var(--ligne)}
+.achats-saisie{display:flex;gap:.5rem}
+.achats-saisie .btn{width:48px;padding:0;flex:none}
+.achats-options{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:.5rem}
+.achats-corps{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding-bottom:5rem}
+.achats-liste{list-style:none;margin:0;padding:0}
+.achat{display:flex;align-items:center;gap:.8rem;width:100%;min-height:60px;padding:.6rem 1rem;border:none;border-bottom:1px solid var(--ligne);background:none;text-align:left;cursor:pointer;touch-action:pan-y}
+.achat-case{width:26px;height:26px;flex:none;display:grid;place-items:center;border:2px solid var(--doux);border-radius:8px}
+.achat-case svg{width:18px;height:18px;fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+.achat-txt{flex:1;min-width:0}
+.achat-txt strong{display:block;font-weight:700;font-size:.98rem;overflow-wrap:anywhere}
+.achat-txt small{display:block;font-size:.8rem;color:var(--doux);overflow-wrap:anywhere}
+.achat.fait .achat-case{background:var(--primaire-plein,var(--primaire));border-color:transparent}
+.achat.fait .achat-case svg{opacity:1}
+.achat.fait strong{text-decoration:line-through;color:var(--doux)}
+.achats-vide{padding:2rem 1rem;text-align:center}
+.achats-total{display:flex;justify-content:space-between;gap:1rem;padding:.8rem 1rem calc(.8rem + env(safe-area-inset-bottom));border-top:1px solid var(--ligne)}
