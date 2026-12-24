@@ -5,23 +5,23 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta http-equiv="Cache-Control" content="no-cache">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Al Montazah — Suivi des dépenses</title>
+  <title>Mizania — Suivi des dépenses</title>
   <meta name="theme-color" content="#0b7a55">
   <!-- iPhone : icône « Sur l'écran d'accueil », plein écran, heure et batterie en blanc sur l'en-tête -->
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Al Montazah">
+  <meta name="apple-mobile-web-app-title" content="Mizania">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="android-app/icons/apple-touch-icon.png">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230b7a55'/><path d='M7 24V13l9-6 9 6v11h-6v-6h-6v6z' fill='%23fff'/></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="css/style.css?v=202612242158">
+  <link rel="stylesheet" href="css/style.css?v=202612242212">
 </head>
 <body>
   <!-- Visible tout de suite, retiré par app.js quand l'application est ouverte (voir js/secours.js) -->
   <section id="chargement" class="charge" style="position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:1.5rem;background:#0b7a55;color:#fff;text-align:center;font-family:system-ui,sans-serif">
     <div>
-      <p style="font-size:1.5rem;font-weight:800;margin:0 0 .5rem">Al Montazah</p>
+      <p style="font-size:1.5rem;font-weight:800;margin:0 0 .5rem">Mizania</p>
       <p class="charge-attente" role="status">Ouverture de l'application…</p>
       <div class="charge-aide" role="alert" hidden>
         <p>L'application met trop de temps à s'ouvrir.<br>Vérifiez la connexion internet, puis réessayez.</p>
@@ -32,11 +32,11 @@
       </div>
     </div>
   </section>
-  <script src="js/secours.js?v=202612242158"></script>
+  <script src="js/secours.js?v=202612242212"></script>
   <!-- ============ Connexion ============ -->
   <section id="ecran-auth" class="auth" hidden>
     <div class="auth-carte">
-      <div class="marque"><span class="logo" aria-hidden="true"></span><div><strong>Al Montazah</strong><small>Suivi des dépenses du chantier</small></div></div>
+      <div class="marque"><span class="logo" aria-hidden="true"></span><div><strong>Mizania</strong><small>Suivi des dépenses du chantier</small></div></div>
 
       <form id="form-connexion" class="pile">
         <h1>Connexion</h1>
@@ -62,7 +62,7 @@
   <!-- ============ Application ============ -->
   <div id="app" class="app" hidden>
     <aside class="rail" aria-label="Navigation principale">
-      <div class="marque rail-marque"><span class="logo" aria-hidden="true"></span><div><strong>Al Montazah</strong><small>Suivi du chantier</small></div></div>
+      <div class="marque rail-marque"><span class="logo" aria-hidden="true"></span><div><strong>Mizania</strong><small>Suivi du chantier</small></div></div>
       <nav class="nav" id="nav"></nav>
       <button class="btn btn-principal btn-large rail-ajout" type="button" data-nouvelle>
         <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Nouvelle opération
@@ -320,6 +320,6 @@
     </defs>
   </svg>
 
-  <script type="module" src="js/app.js?v=202612242158"></script>
+  <script type="module" src="js/app.js?v=202612242212"></script>
 </body>
 </html>

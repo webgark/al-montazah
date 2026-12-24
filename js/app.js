@@ -1,4 +1,4 @@
-// Al Montazah — suivi des dépenses du chantier (HTML/CSS/JS + Supabase)
+// Mizania — suivi des dépenses du chantier (HTML/CSS/JS + Supabase)
 import { createClient } from "./vendor/supabase-2.120.0.mjs";
 import { SUPABASE_URL, SUPABASE_KEY, DEVISE } from "./config.js";
 
@@ -498,7 +498,7 @@ function afficherInstallationIOS() {
   const partager = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 6.5 12 3l4 3.5M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2"/></svg>`;
   document.body.innerHTML = `
     <section class="auth"><div class="auth-carte">
-      <div class="marque"><span class="logo" aria-hidden="true"></span><div><strong>Al Montazah</strong><small>Suivi des dépenses du chantier</small></div></div>
+      <div class="marque"><span class="logo" aria-hidden="true"></span><div><strong>Mizania</strong><small>Suivi des dépenses du chantier</small></div></div>
       <div><h1 style="font-size:1.25rem">Installer l'application sur ${/iPhone|iPod/.test(ua) ? "l'iPhone" : "l'iPad"}</h1>
       <p class="aide">L'application s'ouvre ensuite depuis son icône, comme les autres.</p></div>
       ${safari ? "" : `<div class="ios-safari"><p><strong>Ouvrez d'abord cette page dans Safari.</strong> Copiez le lien, puis collez-le dans la barre d'adresse de Safari.</p>
@@ -507,7 +507,7 @@ function afficherInstallationIOS() {
         <li><span>Touchez <strong>Partager</strong> ${partager}<small>Si vous ne le voyez pas, touchez d'abord le bouton <strong>•••</strong> de Safari.</small></span></li>
         <li><span>Choisissez <strong>Sur l'écran d'accueil</strong><small>Faites défiler la liste vers le bas pour le trouver.</small></span></li>
         <li><span>Laissez <strong>Ouvrir comme app web</strong> activé (si affiché), puis touchez <strong>Ajouter</strong></span></li>
-        <li><span>Ouvrez <strong>Al Montazah</strong> depuis l'écran d'accueil et connectez-vous</span></li>
+        <li><span>Ouvrez <strong>Mizania</strong> depuis l'écran d'accueil et connectez-vous</span></li>
       </ol>
     </div></section>`;
   $("#ios-copier")?.addEventListener("click", async (e) => {
@@ -518,7 +518,7 @@ function afficherInstallationIOS() {
 function afficherSeulementApk() {
   document.body.innerHTML = `
     <section class="auth"><div class="auth-carte" style="text-align:center;align-items:center">
-      <div class="marque"><span class="logo" aria-hidden="true"></span><div style="text-align:left"><strong>Al Montazah</strong><small>Suivi des dépenses du chantier</small></div></div>
+      <div class="marque"><span class="logo" aria-hidden="true"></span><div style="text-align:left"><strong>Mizania</strong><small>Suivi des dépenses du chantier</small></div></div>
       <h1 style="font-size:1.25rem">Disponible uniquement dans l'application Android</h1>
       <p class="aide">Téléchargez l'application, installez-la puis connectez-vous avec votre nom d'utilisateur et votre mot de passe.</p>
       <a class="btn btn-principal btn-large" href="${APK_URL}" style="width:100%;text-decoration:none">Télécharger l'application</a>
@@ -1433,7 +1433,7 @@ async function telechargerSauvegarde(bouton, id, le = null) {
     if (error || !data) throw error || new Error("vide");
     const XLSX = await import("./vendor/xlsx-0.18.5.mjs");
     const d = new Date(le || Date.now());
-    const nom = `al-montazah-sauvegarde-${d.toISOString().slice(0, 10)}.xlsx`;
+    const nom = `mizania-sauvegarde-${d.toISOString().slice(0, 10)}.xlsx`;
     const octets = XLSX.write(classeurSauvegarde(XLSX, data), { bookType: "xlsx", type: "array", compression: true });
     const blob = new Blob([octets], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
     if (estAppIOS) {
@@ -1668,7 +1668,7 @@ async function exporterCSV() {
   ]));
   const csv = "﻿" + lignes.map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-  const nom = `al-montazah-operations-${new Date().toISOString().slice(0, 10)}.csv`;
+  const nom = `mizania-operations-${new Date().toISOString().slice(0, 10)}.csv`;
   if (estAppIOS && (await partagerFichier(blob, nom)) !== "impossible") return;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
