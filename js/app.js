@@ -448,7 +448,7 @@ async function synchroniser(manuel = false) {
   if (echec) toast(`${echec} opération(s) refusée(s) : touchez-les pour voir l'erreur`);
   await rafraichir();
 }
-window.addEventListener("online", () => { etat.horsLigne = false; majEtatSync(); synchroniser(); TACHES.actualiser(); });
+window.addEventListener("online", () => { etat.horsLigne = false; majEtatSync(); synchroniser(); TACHES.actualiser(); verifierHeure(); });
 window.addEventListener("offline", () => { etat.horsLigne = true; majEtatSync(); });
 setInterval(() => { if (etat.file?.length) synchroniser(); }, 60 * 1000);
 
@@ -530,9 +530,20 @@ function afficherSeulementApk() {
 const finChargement = () => $("#chargement")?.remove();
 // Réseau très lent : on n'attend pas sans fin (« timeout » est traité comme une panne de connexion)
 const avecDelai = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+// Compare l'horloge du téléphone à celle du serveur (js/heure.js)
+async function verifierHeure() {
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/mz_heure`, { method: "POST", headers: { apikey: SUPABASE_KEY, "content-type": "application/json" }, body: "{}" });
+    if (!r.ok || !window.mzHeure.regler(Date.parse(await r.json())) || !etat.brut) return;
+    if (!document.querySelector("dialog[open]")) routeur();
+    TACHES.rendre(); // reprogramme aussi les rappels
+  } catch { /* hors ligne : dernier réglage connu */ }
+}
 async function demarrer() {
   if (!estApplication()) { estIOS ? afficherInstallationIOS() : afficherSeulementApk(); return; }
   $("#lien-apk")?.remove();
+  const heure = verifierHeure();
+  if (!window.mzHeure.connue) await avecDelai(heure, 3000).catch(() => {}); // première ouverture : la bonne heure dès le début
   let data = { session: null }, errSession = null;
   try { const r = await avecDelai(sb.auth.getSession(), 8000); data = r.data; errSession = r.error; } catch (e) { errSession = e; }
   etat.session = data?.session || ((!navigator.onLine || (errSession && estErreurReseau(errSession))) ? sessionLocale() : null);
@@ -3837,7 +3848,7 @@ async function majRappels() {
   if (st !== "ok") return;
   if (estIOS) return abonnerPush();
 
-  const signature = (a) => `${Date.parse(a.rappel_le)}|${a.texte}`;
+  const signature = (a) => `${window.mzHeure.pourTelephone(a.rappel_le).getTime()}|${a.texte}`;
   const prevus = new Map(((await alarmes().getPending()).notifications || []).map((n) => [n.id, n.extra?.signature]));
   const aGarder = new Map(voulus.map((a) => [numeroAlarme(a.id), a]));
   const aRetirer = [...prevus.keys()].filter((id) => !aGarder.has(id) || prevus.get(id) !== signature(aGarder.get(id)));
@@ -3846,7 +3857,7 @@ async function majRappels() {
   if (nouveaux.length) await alarmes().schedule({
     notifications: nouveaux.map(([id, a]) => ({
       id, title: a.texte, body: `À faire · ${nomProjet(a.projet_id)}`, channelId: "rappels",
-      schedule: { at: new Date(a.rappel_le).toISOString(), allowWhileIdle: true }, extra: { signature: signature(a), projet: a.projet_id },
+      schedule: { at: window.mzHeure.pourTelephone(a.rappel_le).toISOString(), allowWhileIdle: true }, extra: { signature: signature(a), projet: a.projet_id },
     })),
   });
 }
@@ -3909,7 +3920,7 @@ function afficherMiseAJour(version) {
 }
 verifierMiseAJour();
 setInterval(verifierMiseAJour, 5 * 60 * 1000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { verifierMiseAJour(); if (etat.brut) TACHES.rendre(); TACHES.actualiser(); } });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { verifierMiseAJour(); verifierHeure(); if (etat.brut) TACHES.rendre(); TACHES.actualiser(); } });
 
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch((e) => console.warn(e));
 

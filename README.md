@@ -21,6 +21,7 @@ Mizania : site web (HTML, CSS, JavaScript, sans framework) pour enregistrer les 
 ```
 index.html                  page unique
 css/style.css               styles
+js/heure.js                 heure affichée = celle du téléphone
 js/config.js                URL et clé publique Supabase
 js/app.js                   application
 supabase/migrations/        schéma, import Excel, premier admin

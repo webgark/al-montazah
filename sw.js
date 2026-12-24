@@ -1,7 +1,7 @@
 // Service worker : garde l'application sur le téléphone pour qu'elle s'ouvre sans internet.
 // Les données (Supabase) ne passent pas par ici : elles sont gardées par l'application (IndexedDB).
 const CACHE = "mz-app-v3";
-const COQUILLE = ["./", "index.html", "css/style.css", "js/secours.js", "js/app.js", "js/config.js", "js/vendor/supabase-2.120.0.mjs"];
+const COQUILLE = ["./", "index.html", "css/style.css", "js/heure.js", "js/secours.js", "js/app.js", "js/config.js", "js/vendor/supabase-2.120.0.mjs"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
