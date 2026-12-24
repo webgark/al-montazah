@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
     paths: ["android-app/**", ".github/workflows/apk.yml"]
+  pull_request:   # construction d'essai, jamais publiée
+    paths: ["android-app/**", ".github/workflows/apk.yml"]
 
 permissions:
   contents: write
@@ -38,19 +40,29 @@ jobs:
             cp res/mipmap-$d/ic_launcher_round.png $RES/mipmap-$d/ic_launcher_round.png
             rm -f $RES/mipmap-$d/ic_launcher_foreground.png
           done
+          cp res/drawable/ic_stat_mizania.xml $RES/drawable/
+      - name: Rappels à l'heure exacte
+        run: |
+          # Accordée d'office par Android : l'utilisateur n'a rien à régler
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
+          grep -q USE_EXACT_ALARM android/app/src/main/AndroidManifest.xml
       - name: Construire l'APK signé
         working-directory: android-app/android
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          KEYSTORE_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CLE: ${{ secrets.ANDROID_CLE }}   # « motdepasse:keystore PKCS12 en base64 »
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/cle.keystore
-          else
-            echo "::warning::Pas de clé dans les secrets : clé temporaire (les mises à jour demanderont de désinstaller l'ancienne version)."
+          if [ -n "$CLE" ]; then
+            KEYSTORE_PW="${CLE%%:*}"
+            echo "::add-mask::$KEYSTORE_PW"
+            printf '%s' "${CLE#*:}" | tr -d '[:space:]' | base64 -d > $RUNNER_TEMP/cle.keystore
+          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             KEYSTORE_PW=$(openssl rand -hex 16)
             keytool -genkeypair -keystore $RUNNER_TEMP/cle.keystore -alias almontazah -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$KEYSTORE_PW" -keypass "$KEYSTORE_PW" -dname "CN=Mizania, C=MA"
+              -storepass "$KEYSTORE_PW" -keypass "$KEYSTORE_PW" -dname "CN=Essai"
+          else
+            # Un APK signé avec une autre clé ne s'installe pas par-dessus l'ancien : ne jamais en publier un
+            echo "::error::Secret ANDROID_CLE absent : APK non publié."
+            exit 1
           fi
           chmod +x gradlew
           ./gradlew assembleRelease \
@@ -59,7 +71,15 @@ jobs:
             -Pandroid.injected.signing.key.alias=almontazah \
             -Pandroid.injected.signing.key.password="$KEYSTORE_PW"
           cp app/build/outputs/apk/release/app-release.apk $GITHUB_WORKSPACE/al-montazah.apk
+      - name: Vérifier l'APK
+        working-directory: .
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/apksigner verify --print-certs al-montazah.apk
+          $BT/aapt2 dump permissions al-montazah.apk
+          $BT/aapt2 dump resources al-montazah.apk | grep ic_stat_mizania
       - name: Publier dans « Releases »
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}

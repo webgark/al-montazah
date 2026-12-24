@@ -6,5 +6,13 @@
     "url": "https://webgark.github.io/al-montazah/",
     "androidScheme": "https"
   },
-  "android": { "backgroundColor": "#0b7a55" }
+  "android": {
+    "backgroundColor": "#0b7a55"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_mizania",
+      "iconColor": "#0b7a55"
+    }
+  }
 }

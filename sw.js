@@ -56,3 +56,21 @@ self.addEventListener("fetch", (e) => {
     })());
   }
 });
+
+// Rappels « À faire » (iPhone) : affichés même quand l'application est fermée
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data.json(); } catch { /* message vide */ }
+  e.waitUntil(self.registration.showNotification(d.titre || "À faire", {
+    body: d.corps || "", icon: "android-app/icons/icon-192.png", tag: d.tache || "taches", data: { projet: d.projet },
+  }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const projet = e.notification.data?.projet;
+    const [fenetre] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (fenetre) { fenetre.postMessage({ ouvrirTaches: true, projet }); return fenetre.focus(); }
+    return self.clients.openWindow(`./?taches=${Number(projet) || ""}`);
+  })());
+});
