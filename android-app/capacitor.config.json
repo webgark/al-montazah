@@ -1,6 +1,6 @@
 {
-  "appId": "ma.almontazah.app",
-  "appName": "Al Montazah",
+  "appId": "ma.mizania.app",
+  "appName": "Mizania",
   "webDir": "www",
   "server": {
     "url": "https://webgark.github.io/al-montazah/",
