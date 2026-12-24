@@ -1,6 +1,6 @@
-# Al Montazah — Suivi des dépenses du chantier
+# Mizania — Suivi des dépenses du chantier
 
-Site web (HTML, CSS, JavaScript, sans framework) pour enregistrer les dépenses, entrées et transferts de chaque portefeuille du chantier Al Montazah. Les données sont stockées dans **Supabase** (authentification + base PostgreSQL protégée par Row Level Security).
+Mizania : site web (HTML, CSS, JavaScript, sans framework) pour enregistrer les dépenses, entrées et transferts de chaque portefeuille du chantier Al Montazah. Les données sont stockées dans **Supabase** (authentification + base PostgreSQL protégée par Row Level Security).
 
 ## Fonctionnalités
 
