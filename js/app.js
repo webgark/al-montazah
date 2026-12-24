@@ -1,5 +1,5 @@
 // Al Montazah — suivi des dépenses du chantier (HTML/CSS/JS + Supabase)
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/+esm";
+import { createClient } from "./vendor/supabase-2.120.0.mjs";
 import { SUPABASE_URL, SUPABASE_KEY, DEVISE } from "./config.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -526,11 +526,15 @@ function afficherSeulementApk() {
     </div></section>`;
 }
 
+// L'écran « Ouverture de l'application… » reste jusqu'à ce qu'il y ait quelque chose à montrer
+const finChargement = () => $("#chargement")?.remove();
+// Réseau très lent : on n'attend pas sans fin (« timeout » est traité comme une panne de connexion)
+const avecDelai = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
 async function demarrer() {
   if (!estApplication()) { estIOS ? afficherInstallationIOS() : afficherSeulementApk(); return; }
   $("#lien-apk")?.remove();
   let data = { session: null }, errSession = null;
-  try { const r = await sb.auth.getSession(); data = r.data; errSession = r.error; } catch (e) { errSession = e; }
+  try { const r = await avecDelai(sb.auth.getSession(), 8000); data = r.data; errSession = r.error; } catch (e) { errSession = e; }
   etat.session = data?.session || ((!navigator.onLine || (errSession && estErreurReseau(errSession))) ? sessionLocale() : null);
   sb.auth.onAuthStateChange((_e, s) => {
     const avant = etat.session?.user?.id;
@@ -545,6 +549,7 @@ async function demarrer() {
 async function afficherAuth() {
   $("#app").hidden = true;
   $("#ecran-auth").hidden = false;
+  finChargement();
   const { data: existe } = await sb.rpc("mz_admin_exists");
   $("#form-premier").hidden = existe !== false;
   $("#form-connexion").hidden = existe === false;
@@ -593,9 +598,8 @@ $("#form-premier").addEventListener("submit", async (e) => {
 });
 
 async function entrer() {
-  $("#ecran-auth").hidden = true;
   const uid = etat.session.user.id;
-  const rep = await sb.from("members").select("*").eq("user_id", uid).maybeSingle();
+  const rep = await avecDelai(sb.from("members").select("*").eq("user_id", uid).maybeSingle(), 8000).catch((error) => ({ data: null, error }));
   let moi = rep.data;
   if (rep.error && estErreurReseau(rep.error)) { moi = await cacheLire(`moi-${uid}`); etat.horsLigne = true; }
   else if (moi) cacheEcrire(`moi-${uid}`, moi);
@@ -610,6 +614,7 @@ async function entrer() {
   if (!moi && rep.error) { afficherAuth(); return; }
   if (!moi) {
     $("#ecran-auth").hidden = false;
+    finChargement();
     $("#form-premier").hidden = true;
     $("#form-connexion").hidden = false;
     $(".msg", $("#form-connexion")).textContent = "Votre compte n'est pas encore activé. Demandez à l'administrateur de vous ajouter.";
@@ -619,8 +624,10 @@ async function entrer() {
   etat.moi = moi;
   etat.accueilPf = moi.wallet_id ? String(moi.wallet_id) : "";
   construireNav();
+  $("#ecran-auth").hidden = true;
   $("#app").hidden = false;
   $("#vue").innerHTML = squelette();
+  finChargement();
   await charger();
   routeur();
   synchroniser();

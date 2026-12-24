@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta http-equiv="Cache-Control" content="no-cache">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Al Montazah — Suivi des dépenses</title>
@@ -15,10 +15,24 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230b7a55'/><path d='M7 24V13l9-6 9 6v11h-6v-6h-6v6z' fill='%23fff'/></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+Arabic:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=202612242017">
+  <link rel="stylesheet" href="css/style.css?v=202612242027">
 </head>
 <body>
+  <!-- Visible tout de suite, retiré par app.js quand l'application est ouverte (voir js/secours.js) -->
+  <section id="chargement" class="charge" style="position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:1.5rem;background:#0b7a55;color:#fff;text-align:center;font-family:system-ui,sans-serif">
+    <div>
+      <p style="font-size:1.5rem;font-weight:800;margin:0 0 .5rem">Al Montazah</p>
+      <p class="charge-attente" role="status">Ouverture de l'application…</p>
+      <div class="charge-aide" role="alert" hidden>
+        <p>L'application met trop de temps à s'ouvrir.<br>Vérifiez la connexion internet, puis réessayez.</p>
+        <p><button class="btn" type="button" id="charge-reessayer">Réessayer</button></p>
+        <p><button class="btn" type="button" id="charge-reparer">Réparer l'application</button></p>
+        <p style="font-size:.85rem;opacity:.9">« Réparer » télécharge de nouveau l'application. Vos opérations sont conservées.</p>
+        <p class="charge-detail" style="font-size:.8rem;opacity:.85;overflow-wrap:anywhere"></p>
+      </div>
+    </div>
+  </section>
+  <script src="js/secours.js?v=202612242027"></script>
   <!-- ============ Connexion ============ -->
   <section id="ecran-auth" class="auth" hidden>
     <div class="auth-carte">
@@ -282,6 +296,6 @@
     </defs>
   </svg>
 
-  <script type="module" src="js/app.js?v=202612242017"></script>
+  <script type="module" src="js/app.js?v=202612242027"></script>
 </body>
 </html>
