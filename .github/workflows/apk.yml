@@ -50,7 +50,7 @@ jobs:
             echo "::warning::Pas de clé dans les secrets : clé temporaire (les mises à jour demanderont de désinstaller l'ancienne version)."
             KEYSTORE_PW=$(openssl rand -hex 16)
             keytool -genkeypair -keystore $RUNNER_TEMP/cle.keystore -alias almontazah -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$KEYSTORE_PW" -keypass "$KEYSTORE_PW" -dname "CN=Al Montazah, C=MA"
+              -storepass "$KEYSTORE_PW" -keypass "$KEYSTORE_PW" -dname "CN=Mizania, C=MA"
           fi
           chmod +x gradlew
           ./gradlew assembleRelease \
@@ -65,7 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete apk --yes --cleanup-tag || true
-          gh release create apk al-montazah.apk --title "Application Android" --notes "Dernière version de l'application Al Montazah (build ${{ github.run_number }})." --latest
+          gh release create apk al-montazah.apk --title "Application Android" --notes "Dernière version de l'application Mizania (build ${{ github.run_number }})." --latest
       - uses: actions/upload-artifact@v4
         with:
           name: al-montazah-apk
