@@ -3137,7 +3137,7 @@ $("#vue").addEventListener("keydown", (e) => {
 [dlg, dlgDetail].forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
 
 // ============ Liste « À acheter » (volet à droite, partagé entre les membres du projet) ============
-// Chaque ajout ou suppression passe par une file gardée sur le téléphone : la liste marche aussi sans internet.
+// Chaque ajout, validation ou suppression passe par une file gardée sur le téléphone : la liste marche aussi sans internet.
 // Une suppression n'est envoyée qu'après le délai d'annulation.
 const DELAI_ANNULER = 5000;
 const achats = { uid: null, serveur: [], file: [], ouvert: false };
@@ -3149,8 +3149,11 @@ function achatsVisibles() {
   const retires = new Set(achats.file.filter((x) => x.type === "suppr").map((x) => x.id));
   const connus = new Set(achats.serveur.map((a) => a.id));
   const ajouts = achats.file.filter((x) => x.type === "ajout" && !connus.has(x.id)).map((x) => ({ ...x.ligne, enAttente: true }));
+  const valides = new Map(achats.file.filter((x) => x.type === "valide").map((x) => [x.id, x.valide_le]));
   return [...achats.serveur, ...ajouts].filter((a) => a.projet_id === projetCourant() && !retires.has(a.id))
-    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    .map((a) => (valides.has(a.id) ? { ...a, valide_le: valides.get(a.id) } : a))
+    // À acheter d'abord (le plus récent en haut), puis les articles validés
+    .sort((a, b) => !!a.valide_le - !!b.valide_le || new Date(b.valide_le || b.created_at) - new Date(a.valide_le || a.created_at));
 }
 
 // Ce que le téléphone connaît déjà, une fois par utilisateur connecté
@@ -3177,9 +3180,10 @@ async function envoyerEtLireAchats() {
     if (x.type === "suppr" && x.apres > Date.now()) continue;
     if (!achats.file.includes(x)) continue; // annulé entre-temps
     x.envoi = true;
-    const { error } = x.type === "ajout"
-      ? await sb.from("achats").insert(x.ligne)
-      : await sb.from("achats").delete().eq("id", x.id);
+    const table = sb.from("achats");
+    const { error } = x.type === "ajout" ? await table.insert(x.ligne)
+      : x.type === "valide" ? await table.update({ valide_le: x.valide_le }).eq("id", x.id)
+      : await table.delete().eq("id", x.id);
     x.envoi = false;
     if (achats.uid !== uid) return;
     const dejaFait = x.type === "ajout" && error?.code === "23505";
@@ -3187,11 +3191,12 @@ async function envoyerEtLireAchats() {
       if (estErreurReseau(error)) return;
       toast(`« À acheter » : ${erreur(error)}`);
     } else if (x.type === "ajout") achats.serveur = [...achats.serveur.filter((a) => a.id !== x.id), x.ligne];
+    else if (x.type === "valide") achats.serveur = achats.serveur.map((a) => (a.id === x.id ? { ...a, valide_le: x.valide_le } : a));
     else achats.serveur = achats.serveur.filter((a) => a.id !== x.id);
     achats.file = achats.file.filter((y) => y !== x);
     garderFileAchats(); garderAchats();
   }
-  const { data, error } = await sb.from("achats").select("id,projet_id,texte,quantite,prix,created_by,created_at").order("created_at", { ascending: false });
+  const { data, error } = await sb.from("achats").select("id,projet_id,texte,quantite,prix,created_by,created_at,valide_le").order("created_at", { ascending: false });
   if (error || achats.uid !== uid) return;
   achats.serveur = data;
   garderAchats();
@@ -3204,19 +3209,43 @@ function ajouterAchat({ texte, quantite, prix }) {
   garderFileAchats(); rendreAchats(); actualiserAchats();
 }
 
-function acheter(id) {
+// Valide un article (il descend en bas de la liste) ou le remet à acheter
+function basculerValide(id) {
+  const a = achatsVisibles().find((x) => x.id === id);
+  if (!a) return;
+  achats.file = achats.file.filter((x) => !(x.type === "valide" && x.id === id && !x.envoi)); // seul le dernier choix compte
+  achats.file.push({ type: "valide", id, valide_le: a.valide_le ? null : new Date().toISOString() });
+  garderFileAchats(); vibrer();
+  deplacerAchats(rendreAchats);
+  actualiserAchats();
+}
+
+// Les lignes glissent de leur ancienne place à la nouvelle
+function deplacerAchats(rendre) {
+  const places = () => new Map($$("#achats-liste [data-achat]").map((li) => [li.dataset.achat, li]));
+  const avant = new Map([...places()].map(([id, li]) => [id, li.getBoundingClientRect().top]));
+  rendre();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  places().forEach((li, id) => {
+    const dy = avant.has(id) ? avant.get(id) - li.getBoundingClientRect().top : 0;
+    if (dy) li.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 260, easing: "ease-out" });
+  });
+}
+
+function supprimerAchat(id) {
   const a = achatsVisibles().find((x) => x.id === id);
   if (!a) return;
   const suppr = { type: "suppr", id, apres: Date.now() + DELAI_ANNULER };
   achats.file.push(suppr);
-  garderFileAchats(); rendreAchats(); vibrer();
+  garderFileAchats(); vibrer();
+  deplacerAchats(rendreAchats);
   setTimeout(actualiserAchats, DELAI_ANNULER + 100);
-  toast(`« ${a.texte} » acheté`, {
+  toast(`« ${a.texte} » supprimé`, {
     libelle: "Annuler",
     faire: () => {
       if (suppr.envoi || !achats.file.includes(suppr)) return toast("Déjà retiré de la liste");
       achats.file = achats.file.filter((x) => x !== suppr);
-      garderFileAchats(); rendreAchats();
+      garderFileAchats(); deplacerAchats(rendreAchats);
     },
   }, DELAI_ANNULER - 300);
 }
@@ -3224,7 +3253,7 @@ function acheter(id) {
 function rendreAchats() {
   const onglet = $("#achats-onglet");
   if (!onglet || !etat.projets) return;
-  const liste = achatsVisibles(), n = liste.length;
+  const liste = achatsVisibles(), reste = liste.filter((a) => !a.valide_le), n = reste.length;
   const nb = $(".achats-nb", onglet);
   nb.textContent = n > 99 ? "99+" : String(n);
   nb.hidden = !n;
@@ -3235,15 +3264,18 @@ function rendreAchats() {
     const m = etat.membres.find((x) => x.user_id === a.created_by);
     return m ? m.display_name || identifiant(m) : "";
   };
-  $("#achats-liste").innerHTML = liste.map((a) => {
+  $("#achats-liste").innerHTML = liste.map((a, i) => {
     const details = [a.quantite && esc(a.quantite), a.prix != null && `<span class="num">≈ ${mad(a.prix)}</span>`, auteur(a) && `par ${esc(auteur(a))}`, a.enAttente && !navigator.onLine && "en attente d'envoi"].filter(Boolean);
-    return `<li><button type="button" class="achat" data-achat="${esc(a.id)}" aria-label="Marquer « ${esc(a.texte)} » comme acheté">
-      <span class="achat-case" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span>
-      <span class="achat-txt"><strong dir="auto">${esc(a.texte)}</strong>${details.length ? `<small>${details.join(" · ")}</small>` : ""}</span>
-    </button></li>`;
+    const nom = esc(a.texte), fait = !!a.valide_le;
+    const separe = fait && !liste[i - 1]?.valide_le ? `<li class="achats-separe">Achetés</li>` : "";
+    return `${separe}<li class="achat${fait ? " fait" : ""}" data-achat="${esc(a.id)}">
+      <span class="achat-txt"><strong dir="auto">${nom}</strong>${details.length ? `<small>${details.join(" · ")}</small>` : ""}</span>
+      <button type="button" class="achat-btn suppr" data-achat-suppr aria-label="Supprimer « ${nom} »" title="Supprimer">${icone("i-trash")}</button>
+      <button type="button" class="achat-btn valider" data-achat-valider aria-pressed="${fait}" aria-label="Valider « ${nom} »" title="${fait ? "Remettre à acheter" : "Valider"}">${icone("i-valide")}</button>
+    </li>`;
   }).join("");
-  $("#achats-vide").hidden = n > 0;
-  const total = liste.reduce((t, a) => t + Number(a.prix || 0), 0);
+  $("#achats-vide").hidden = liste.length > 0;
+  const total = reste.reduce((t, a) => t + Number(a.prix || 0), 0);
   $("#achats-total").hidden = !total;
   $("#achats-total strong").textContent = mad(total);
 }
@@ -3318,10 +3350,12 @@ function rendreAchats() {
   voile.addEventListener("click", () => basculer(false));
   $("#achats-fermer").addEventListener("click", () => basculer(false));
   $("#achats-liste").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-achat]");
-    if (!b || b.classList.contains("fait")) return;
-    b.classList.add("fait"); // barré un instant, puis retiré
-    setTimeout(() => acheter(b.dataset.achat), 280);
+    const id = e.target.closest("[data-achat]")?.dataset.achat;
+    if (e.target.closest("[data-achat-suppr]")) supprimerAchat(id);
+    else if (e.target.closest("[data-achat-valider]")) {
+      basculerValide(id);
+      $(`[data-achat="${id}"] [data-achat-valider]`)?.focus({ preventScroll: true });
+    }
   });
 
   form.addEventListener("submit", (e) => {
