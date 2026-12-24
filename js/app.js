@@ -597,8 +597,34 @@ $("#form-premier").addEventListener("submit", async (e) => {
   btn.disabled = false;
 });
 
-async function entrer() {
+// À l'ouverture, demarrer() et Supabase (onAuthStateChange) demandent tous les deux d'entrer : une seule entrée à la fois
+let entree = null;
+function entrer() {
   const uid = etat.session.user.id;
+  if (entree?.uid === uid) return entree.p;
+  const p = ouvrirSession(uid).finally(() => { if (entree?.p === p) entree = null; });
+  entree = { uid, p };
+  return p;
+}
+// Affiche tout de suite les données gardées sur le téléphone, en attendant celles du serveur
+async function apercuLocal(uid) {
+  const [moi, snap] = await Promise.all([cacheLire(`moi-${uid}`), cacheLire(`donnees-${uid}`)]);
+  if (!moi || !snap || etat.session?.user?.id !== uid) return false;
+  etat.moi = moi;
+  etat.accueilPf = moi.wallet_id ? String(moi.wallet_id) : "";
+  restaurer(snap);
+  await appliquerFile();
+  filtrerProjet();
+  construireNav();
+  $("#sous-titre").textContent = sousTitre();
+  $("#ecran-auth").hidden = true;
+  $("#app").hidden = false;
+  routeur();
+  finChargement();
+  return true;
+}
+async function ouvrirSession(uid) {
+  const apercu = await apercuLocal(uid).catch((e) => { console.warn(e); return false; });
   const rep = await avecDelai(sb.from("members").select("*").eq("user_id", uid).maybeSingle(), 8000).catch((error) => ({ data: null, error }));
   let moi = rep.data;
   if (rep.error && estErreurReseau(rep.error)) { moi = await cacheLire(`moi-${uid}`); etat.horsLigne = true; }
@@ -613,6 +639,7 @@ async function entrer() {
   }
   if (!moi && rep.error) { afficherAuth(); return; }
   if (!moi) {
+    $("#app").hidden = true;
     $("#ecran-auth").hidden = false;
     finChargement();
     $("#form-premier").hidden = true;
@@ -622,14 +649,18 @@ async function entrer() {
     return;
   }
   etat.moi = moi;
-  etat.accueilPf = moi.wallet_id ? String(moi.wallet_id) : "";
-  construireNav();
-  $("#ecran-auth").hidden = true;
-  $("#app").hidden = false;
-  $("#vue").innerHTML = squelette();
-  finChargement();
+  if (!apercu) {
+    etat.brut = null;   // rien d'un autre compte ne doit rester affiché
+    etat.accueilPf = moi.wallet_id ? String(moi.wallet_id) : "";
+    construireNav();
+    $("#ecran-auth").hidden = true;
+    $("#app").hidden = false;
+    $("#vue").innerHTML = squelette();
+    finChargement();
+  }
   await charger();
-  routeur();
+  // Ne pas effacer ce que la personne est déjà en train d'écrire dans la page
+  if (!(apercu && document.activeElement?.matches?.("#vue input, #vue textarea, #vue select"))) routeur();
   synchroniser();
 }
 function squelette() {
@@ -700,18 +731,31 @@ async function chargerTout(table, select, ordre) {
   return lignes;
 }
 
-async function charger() {
+// Remet les données gardées sur le téléphone
+function restaurer(snap) {
+  etat.portefeuilles = snap.pf; etat.soldes = snap.soldes; etat.categories = snap.cats; etat.operations = snap.ops; etat.membres = snap.membres;
+  etat.terrains = snap.terrains || []; etat.credits = snap.credits || []; etat.echeances = snap.echeances || []; etat.financements = snap.financements || [];
+  etat.pfExclus = new Set(snap.exclus || []);
+  etat.projets = snap.projets || [{ id: 1, nom: "Al Montazah" }];
+  etat.projetMembres = snap.projetMembres || [];
+  etat.walletMembres = snap.walletMembres || [];
+  etat.prets = snap.prets || [];
+  etat.catIcones = snap.catIcones || [];
+  etat.photos = new Map();
+  (snap.photos || []).forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
+}
+let nChargement = 0, dernierChargement = null;
+const charger = () => (dernierChargement = chargerDonnees(++nChargement));
+// n : si un chargement plus récent est parti entre-temps, on attend son résultat au lieu d'afficher celui-ci
+async function chargerDonnees(n) {
   try {
-    const [pf, soldes, cats, ops, membres, photos] = await Promise.all([
+    const [pf, soldes, cats, ops, membres, photos, terr, cre, ech, fin, proj, pm, prt, ico, wm, pref] = await Promise.all([
       sb.from("wallets").select("*").order("name"),
       sb.from("wallet_balances").select("*"),
       sb.from("categories").select("*").order("main").order("name"),
       chargerTout("transactions", "*", "occurred_at"),
       sb.from("members").select("*").order("created_at"),
       chargerTout("transaction_photos", "id,transaction_id,path", null),
-    ]);
-    for (const r of [pf, soldes, cats, membres]) if (r.error) throw r.error;
-    const [terr, cre, ech, fin, proj, pm, prt, ico, wm] = await Promise.all([
       sb.from("terrains").select("*").order("id"),
       sb.from("credits").select("*").order("id"),
       sb.from("credit_echeances").select("credit_id,n,date_echeance,mensualite,capital,interets,tva,assurance,capital_restant,statut").order("credit_id").order("n"),
@@ -721,14 +765,18 @@ async function charger() {
       sb.from("prets").select("*").order("id"),
       sb.from("categorie_icones").select("projet_id,main,icone"),
       sb.from("wallet_membres").select("wallet_id,user_id"),
+      sb.from("preferences").select("pf_exclus").eq("user_id", etat.moi.user_id).maybeSingle(),
     ]);
+    if (n !== nChargement) return dernierChargement;
+    for (const r of [pf, soldes, cats, membres]) if (r.error) throw r.error;
+    // Coupure pendant le chargement : garder les données du téléphone plutôt qu'afficher des listes vides
+    for (const r of [terr, cre, ech, fin, proj, pm, prt, ico, wm, pref]) if (r.error && estErreurReseau(r.error)) throw r.error;
     etat.catIcones = ico.data || [];
     etat.projetMembres = pm.data || [];
     etat.walletMembres = wm.data || [];
     etat.prets = prt.data || [];
     etat.projets = proj.data?.length ? proj.data : [{ id: 1, nom: "Al Montazah" }];
     etat.terrains = terr.data || []; etat.credits = cre.data || []; etat.echeances = ech.data || []; etat.financements = fin.data || [];
-    const pref = await sb.from("preferences").select("pf_exclus").eq("user_id", etat.moi.user_id).maybeSingle();
     etat.pfExclus = new Set((pref.data?.pf_exclus || []).map(Number));
     etat.portefeuilles = pf.data;
     etat.soldes = soldes.data;
@@ -741,20 +789,15 @@ async function charger() {
     cacheEcrire(`donnees-${etat.moi.user_id}`, { pf: etat.portefeuilles, soldes: etat.soldes, cats: etat.categories, ops: etat.operations, membres: etat.membres, photos: photos, exclus: [...etat.pfExclus], terrains: etat.terrains, credits: etat.credits, echeances: etat.echeances, financements: etat.financements, prets: etat.prets, catIcones: etat.catIcones, projets: etat.projets, projetMembres: etat.projetMembres, walletMembres: etat.walletMembres, le: Date.now() });
     $("#sous-titre").textContent = sousTitre();
   } catch (e) {
+    if (n !== nChargement) return dernierChargement;
     const snap = estErreurReseau(e) ? await cacheLire(`donnees-${etat.moi.user_id}`) : null;
-    if (!snap) { toast(estErreurReseau(e) ? "Pas de connexion internet" : erreur(e)); }
+    if (!snap) {
+      toast(estErreurReseau(e) ? "Pas de connexion internet" : erreur(e));
+      if (etat.brut) { majEtatSync(); return; }   // l'affichage actuel reste tel quel
+    }
     else {
       etat.horsLigne = true;
-      etat.portefeuilles = snap.pf; etat.soldes = snap.soldes; etat.categories = snap.cats; etat.operations = snap.ops; etat.membres = snap.membres;
-      etat.terrains = snap.terrains || []; etat.credits = snap.credits || []; etat.echeances = snap.echeances || []; etat.financements = snap.financements || [];
-      etat.pfExclus = new Set(snap.exclus || []);
-      etat.projets = snap.projets || [{ id: 1, nom: "Al Montazah" }];
-      etat.projetMembres = snap.projetMembres || [];
-      etat.walletMembres = snap.walletMembres || [];
-      etat.prets = snap.prets || [];
-      etat.catIcones = snap.catIcones || [];
-      etat.photos = new Map();
-      (snap.photos || []).forEach((p) => { if (!etat.photos.has(p.transaction_id)) etat.photos.set(p.transaction_id, []); etat.photos.get(p.transaction_id).push(p); });
+      restaurer(snap);
       $("#sous-titre").textContent = `${etat.moi.display_name || identifiant(etat.moi)} · hors ligne`;
     }
   }
