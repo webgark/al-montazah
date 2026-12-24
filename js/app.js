@@ -280,7 +280,7 @@ function appliquerProjet() {
     bp.setAttribute("aria-label", `Projet : ${nomProjet()}. Changer de projet`);
     bp.hidden = !(estAdmin() || etat.projets.length > 1);
   }
-  rendreAchats();
+  rendreListes();
 }
 function changerProjet(id) {
   localStorage.setItem("mz_projet", String(id));
@@ -448,7 +448,7 @@ async function synchroniser(manuel = false) {
   if (echec) toast(`${echec} opération(s) refusée(s) : touchez-les pour voir l'erreur`);
   await rafraichir();
 }
-window.addEventListener("online", () => { etat.horsLigne = false; majEtatSync(); synchroniser(); actualiserAchats(); });
+window.addEventListener("online", () => { etat.horsLigne = false; majEtatSync(); synchroniser(); actualiserListes(); });
 window.addEventListener("offline", () => { etat.horsLigne = true; majEtatSync(); });
 setInterval(() => { if (etat.file?.length) synchroniser(); }, 60 * 1000);
 
@@ -805,8 +805,8 @@ async function chargerDonnees(n) {
   filtrerProjet();
   construireNav();   // le bouton + dépend des portefeuilles, connus seulement maintenant
   majEtatSync();
-  await ouvrirListeLocale();
-  actualiserAchats();
+  await ouvrirListesLocales();
+  actualiserListes();
 }
 
 // « Sanae · Admin » : le portefeuille n'est répété que s'il porte un autre nom que la personne
@@ -3340,177 +3340,179 @@ $("#vue").addEventListener("keydown", (e) => {
 // Fermer les feuilles en touchant le fond
 [dlg, dlgDetail].forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
 
-// ============ Liste « À acheter » (volet à droite, partagé entre les membres du projet) ============
-// Chaque ajout, validation ou suppression passe par une file gardée sur le téléphone : la liste marche aussi sans internet.
+// ============ Listes « À acheter » (volet à droite) et « À faire » (volet à gauche) ============
+// Partagées entre les membres du projet. Chaque ajout, validation ou suppression passe par une file gardée
+// sur le téléphone : les listes marchent aussi sans internet.
 // Une suppression n'est envoyée qu'après le délai d'annulation.
 const DELAI_ANNULER = 5000;
-const achats = { uid: null, serveur: [], file: [], ouvert: false };
-const cleAchats = (quoi) => `achats-${quoi}-${achats.uid}`;
-const garderFileAchats = () => cacheEcrire(cleAchats("file"), achats.file);
-const garderAchats = () => cacheEcrire(cleAchats("liste"), achats.serveur);
 
-function achatsVisibles() {
-  const retires = new Set(achats.file.filter((x) => x.type === "suppr").map((x) => x.id));
-  const connus = new Set(achats.serveur.map((a) => a.id));
-  const ajouts = achats.file.filter((x) => x.type === "ajout" && !connus.has(x.id)).map((x) => ({ ...x.ligne, enAttente: true }));
-  const valides = new Map(achats.file.filter((x) => x.type === "valide").map((x) => [x.id, x.valide_le]));
-  return [...achats.serveur, ...ajouts].filter((a) => a.projet_id === projetCourant() && !retires.has(a.id))
-    .map((a) => (valides.has(a.id) ? { ...a, valide_le: valides.get(a.id) } : a))
-    // À acheter d'abord (le plus récent en haut), puis les articles validés
-    .sort((a, b) => !!a.valide_le - !!b.valide_le || new Date(b.valide_le || b.created_at) - new Date(a.valide_le || a.created_at));
-}
+// cfg.cle sert de nom de table, de préfixe des identifiants HTML et de clé dans le cache du téléphone.
+// Colonnes communes aux deux tables : id, projet_id, texte, created_by, created_at, valide_le.
+function creerListe(cfg) {
+  const { cle, titre } = cfg;
+  const l = { uid: null, serveur: [], file: [], ouvert: false };
+  const app = $("#app"), volet = $(`#${cle}`), onglet = $(`#${cle}-onglet`), voile = $(`#${cle}-voile`), form = $(`#${cle}-form`), ul = $(`#${cle}-liste`);
+  const garderFile = () => cacheEcrire(`${cle}-file-${l.uid}`, l.file);
+  const garderServeur = () => cacheEcrire(`${cle}-liste-${l.uid}`, l.serveur);
 
-// Ce que le téléphone connaît déjà, une fois par utilisateur connecté
-async function ouvrirListeLocale() {
-  const uid = etat.moi?.user_id;
-  if (!uid || achats.uid === uid) return;
-  const [liste, file] = await Promise.all([cacheLire(`achats-liste-${uid}`), cacheLire(`achats-file-${uid}`)]);
-  Object.assign(achats, { uid, serveur: liste || [], file: file || [] });
-  rendreAchats();
-}
-
-// Envoie la file puis relit la liste. Une seule exécution à la fois, sinon une lecture ancienne effacerait un ajout récent.
-let chaineAchats = Promise.resolve();
-function actualiserAchats() {
-  chaineAchats = chaineAchats.then(envoyerEtLireAchats).catch((e) => console.warn(e));
-  return chaineAchats;
-}
-async function envoyerEtLireAchats() {
-  const uid = achats.uid;
-  if (!uid || etat.moi?.user_id !== uid || !navigator.onLine) return;
-  const { data: sess } = await sb.auth.getSession();
-  if (sess?.session?.user?.id !== uid) return;
-  for (const x of [...achats.file]) {
-    if (x.type === "suppr" && x.apres > Date.now()) continue;
-    if (!achats.file.includes(x)) continue; // annulé entre-temps
-    x.envoi = true;
-    const table = sb.from("achats");
-    const { error } = x.type === "ajout" ? await table.insert(x.ligne)
-      : x.type === "valide" ? await table.update({ valide_le: x.valide_le }).eq("id", x.id)
-      : await table.delete().eq("id", x.id);
-    x.envoi = false;
-    if (achats.uid !== uid) return;
-    const dejaFait = x.type === "ajout" && error?.code === "23505";
-    if (error && !dejaFait) {
-      if (estErreurReseau(error)) return;
-      toast(`« À acheter » : ${erreur(error)}`);
-    } else if (x.type === "ajout") achats.serveur = [...achats.serveur.filter((a) => a.id !== x.id), x.ligne];
-    else if (x.type === "valide") achats.serveur = achats.serveur.map((a) => (a.id === x.id ? { ...a, valide_le: x.valide_le } : a));
-    else achats.serveur = achats.serveur.filter((a) => a.id !== x.id);
-    achats.file = achats.file.filter((y) => y !== x);
-    garderFileAchats(); garderAchats();
+  function visibles() {
+    const retires = new Set(l.file.filter((x) => x.type === "suppr").map((x) => x.id));
+    const connus = new Set(l.serveur.map((a) => a.id));
+    const ajouts = l.file.filter((x) => x.type === "ajout" && !connus.has(x.id)).map((x) => ({ ...x.ligne, enAttente: true }));
+    const valides = new Map(l.file.filter((x) => x.type === "valide").map((x) => [x.id, x.valide_le]));
+    return [...l.serveur, ...ajouts].filter((a) => a.projet_id === projetCourant() && !retires.has(a.id))
+      .map((a) => (valides.has(a.id) ? { ...a, valide_le: valides.get(a.id) } : a))
+      // Ce qui reste d'abord (le plus récent en haut), puis les lignes validées
+      .sort((a, b) => !!a.valide_le - !!b.valide_le || new Date(b.valide_le || b.created_at) - new Date(a.valide_le || a.created_at));
   }
-  const { data, error } = await sb.from("achats").select("id,projet_id,texte,quantite,prix,created_by,created_at,valide_le").order("created_at", { ascending: false });
-  if (error || achats.uid !== uid) return;
-  achats.serveur = data;
-  garderAchats();
-  rendreAchats();
-}
 
-function ajouterAchat({ texte, quantite, prix }) {
-  const ligne = { id: crypto.randomUUID(), projet_id: projetCourant(), texte, quantite, prix, created_by: achats.uid, created_at: new Date().toISOString() };
-  achats.file.push({ type: "ajout", id: ligne.id, ligne });
-  garderFileAchats(); rendreAchats(); actualiserAchats();
-}
+  // Ce que le téléphone connaît déjà, une fois par utilisateur connecté
+  async function ouvrirLocale() {
+    const uid = etat.moi?.user_id;
+    if (!uid || l.uid === uid) return;
+    const [liste, file] = await Promise.all([cacheLire(`${cle}-liste-${uid}`), cacheLire(`${cle}-file-${uid}`)]);
+    Object.assign(l, { uid, serveur: liste || [], file: file || [] });
+    rendre();
+  }
 
-// Valide un article (il descend en bas de la liste) ou le remet à acheter
-function basculerValide(id) {
-  const a = achatsVisibles().find((x) => x.id === id);
-  if (!a) return;
-  achats.file = achats.file.filter((x) => !(x.type === "valide" && x.id === id && !x.envoi)); // seul le dernier choix compte
-  achats.file.push({ type: "valide", id, valide_le: a.valide_le ? null : new Date().toISOString() });
-  garderFileAchats(); vibrer();
-  deplacerAchats(rendreAchats);
-  actualiserAchats();
-}
+  // Envoie la file puis relit la liste. Une seule exécution à la fois, sinon une lecture ancienne effacerait un ajout récent.
+  let chaine = Promise.resolve();
+  const actualiser = () => (chaine = chaine.then(envoyerEtLire).catch((e) => console.warn(e)));
+  async function envoyerEtLire() {
+    const uid = l.uid;
+    if (!uid || etat.moi?.user_id !== uid || !navigator.onLine) return;
+    const { data: sess } = await sb.auth.getSession();
+    if (sess?.session?.user?.id !== uid) return;
+    for (const x of [...l.file]) {
+      if (x.type === "suppr" && x.apres > Date.now()) continue;
+      if (!l.file.includes(x)) continue; // annulé entre-temps
+      x.envoi = true;
+      const table = sb.from(cle);
+      const { error } = x.type === "ajout" ? await table.insert(x.ligne)
+        : x.type === "valide" ? await table.update({ valide_le: x.valide_le }).eq("id", x.id)
+        : await table.delete().eq("id", x.id);
+      x.envoi = false;
+      if (l.uid !== uid) return;
+      const dejaFait = x.type === "ajout" && error?.code === "23505";
+      if (error && !dejaFait) {
+        if (estErreurReseau(error)) return;
+        toast(`« ${titre} » : ${erreur(error)}`);
+      } else if (x.type === "ajout") l.serveur = [...l.serveur.filter((a) => a.id !== x.id), x.ligne];
+      else if (x.type === "valide") l.serveur = l.serveur.map((a) => (a.id === x.id ? { ...a, valide_le: x.valide_le } : a));
+      else l.serveur = l.serveur.filter((a) => a.id !== x.id);
+      l.file = l.file.filter((y) => y !== x);
+      garderFile(); garderServeur();
+    }
+    const { data, error } = await sb.from(cle).select(cfg.colonnes).order("created_at", { ascending: false });
+    if (error || l.uid !== uid) return;
+    l.serveur = data;
+    garderServeur();
+    rendre();
+  }
 
-// Les lignes glissent de leur ancienne place à la nouvelle
-function deplacerAchats(rendre) {
-  const places = () => new Map($$("#achats-liste [data-achat]").map((li) => [li.dataset.achat, li]));
-  const avant = new Map([...places()].map(([id, li]) => [id, li.getBoundingClientRect().top]));
-  rendre();
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  places().forEach((li, id) => {
-    const dy = avant.has(id) ? avant.get(id) - li.getBoundingClientRect().top : 0;
-    if (dy) li.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 260, easing: "ease-out" });
-  });
-}
+  function ajouter(champs) {
+    const ligne = { id: crypto.randomUUID(), projet_id: projetCourant(), ...champs, created_by: l.uid, created_at: new Date().toISOString() };
+    l.file.push({ type: "ajout", id: ligne.id, ligne });
+    garderFile(); rendre(); actualiser();
+  }
 
-function supprimerAchat(id) {
-  const a = achatsVisibles().find((x) => x.id === id);
-  if (!a) return;
-  const suppr = { type: "suppr", id, apres: Date.now() + DELAI_ANNULER };
-  achats.file.push(suppr);
-  garderFileAchats(); vibrer();
-  deplacerAchats(rendreAchats);
-  setTimeout(actualiserAchats, DELAI_ANNULER + 100);
-  toast(`« ${a.texte} » supprimé`, {
-    libelle: "Annuler",
-    faire: () => {
-      if (suppr.envoi || !achats.file.includes(suppr)) return toast("Déjà retiré de la liste");
-      achats.file = achats.file.filter((x) => x !== suppr);
-      garderFileAchats(); deplacerAchats(rendreAchats);
-    },
-  }, DELAI_ANNULER - 300);
-}
+  // Valide une ligne (elle descend en bas de la liste) ou la remet en haut
+  function basculerValide(id) {
+    const a = visibles().find((x) => x.id === id);
+    if (!a) return;
+    l.file = l.file.filter((x) => !(x.type === "valide" && x.id === id && !x.envoi)); // seul le dernier choix compte
+    l.file.push({ type: "valide", id, valide_le: a.valide_le ? null : new Date().toISOString() });
+    garderFile(); vibrer();
+    deplacer();
+    actualiser();
+  }
 
-function rendreAchats() {
-  const onglet = $("#achats-onglet");
-  if (!onglet || !etat.projets) return;
-  const liste = achatsVisibles(), reste = liste.filter((a) => !a.valide_le), n = reste.length;
-  const nb = $(".achats-nb", onglet);
-  nb.textContent = n > 99 ? "99+" : String(n);
-  nb.hidden = !n;
-  onglet.setAttribute("aria-label", `Ouvrir la liste À acheter${n ? ` (${n} article${n > 1 ? "s" : ""})` : ""}`);
-  $("#achats-projet").textContent = nomProjet();
-  const auteur = (a) => {
-    if (a.created_by === etat.moi?.user_id) return "";
-    const m = etat.membres.find((x) => x.user_id === a.created_by);
-    return m ? m.display_name || identifiant(m) : "";
-  };
-  $("#achats-liste").innerHTML = liste.map((a, i) => {
-    const details = [a.quantite && esc(a.quantite), a.prix != null && `<span class="num">≈ ${mad(a.prix)}</span>`, auteur(a) && `par ${esc(auteur(a))}`, a.enAttente && !navigator.onLine && "en attente d'envoi"].filter(Boolean);
-    const nom = esc(a.texte), fait = !!a.valide_le;
-    const separe = fait && !liste[i - 1]?.valide_le ? `<li class="achats-separe">Achetés</li>` : "";
-    return `${separe}<li class="achat${fait ? " fait" : ""}" data-achat="${esc(a.id)}">
+  // Les lignes glissent de leur ancienne place à la nouvelle
+  function deplacer() {
+    const places = () => new Map($$("[data-ligne]", ul).map((li) => [li.dataset.ligne, li]));
+    const avant = new Map([...places()].map(([id, li]) => [id, li.getBoundingClientRect().top]));
+    rendre();
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    places().forEach((li, id) => {
+      const dy = avant.has(id) ? avant.get(id) - li.getBoundingClientRect().top : 0;
+      if (dy) li.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 260, easing: "ease-out" });
+    });
+  }
+
+  function supprimer(id) {
+    const a = visibles().find((x) => x.id === id);
+    if (!a) return;
+    const suppr = { type: "suppr", id, apres: Date.now() + DELAI_ANNULER };
+    l.file.push(suppr);
+    garderFile(); vibrer();
+    deplacer();
+    setTimeout(actualiser, DELAI_ANNULER + 100);
+    toast(`« ${a.texte} » ${cfg.supprime}`, {
+      libelle: "Annuler",
+      faire: () => {
+        if (suppr.envoi || !l.file.includes(suppr)) return toast("Déjà retiré de la liste");
+        l.file = l.file.filter((x) => x !== suppr);
+        garderFile(); deplacer();
+      },
+    }, DELAI_ANNULER - 300);
+  }
+
+  function rendre() {
+    if (!etat.projets) return;
+    const liste = visibles(), reste = liste.filter((a) => !a.valide_le), n = reste.length;
+    const nb = $(".achats-nb", onglet);
+    nb.textContent = n > 99 ? "99+" : String(n);
+    nb.hidden = !n;
+    onglet.setAttribute("aria-label", `Ouvrir la liste ${titre}${n ? ` (${n} ${cfg.nom}${n > 1 ? "s" : ""})` : ""}`);
+    $(`#${cle}-projet`).textContent = nomProjet();
+    const auteur = (a) => {
+      if (a.created_by === etat.moi?.user_id) return "";
+      const m = etat.membres.find((x) => x.user_id === a.created_by);
+      return m ? m.display_name || identifiant(m) : "";
+    };
+    ul.innerHTML = liste.map((a, i) => {
+      const details = [...(cfg.details?.(a) || []), auteur(a) && `par ${esc(auteur(a))}`, a.enAttente && !navigator.onLine && "en attente d'envoi"].filter(Boolean);
+      const nom = esc(a.texte), fait = !!a.valide_le;
+      const separe = fait && !liste[i - 1]?.valide_le ? `<li class="achats-separe">${cfg.valides}</li>` : "";
+      return `${separe}<li class="achat${fait ? " fait" : ""}" data-ligne="${esc(a.id)}">
       <span class="achat-txt"><strong dir="auto">${nom}</strong>${details.length ? `<small>${details.join(" · ")}</small>` : ""}</span>
-      <button type="button" class="achat-btn suppr" data-achat-suppr aria-label="Supprimer « ${nom} »" title="Supprimer">${icone("i-trash")}</button>
-      <button type="button" class="achat-btn valider" data-achat-valider aria-pressed="${fait}" aria-label="Valider « ${nom} »" title="${fait ? "Remettre à acheter" : "Valider"}">${icone("i-valide")}</button>
+      <button type="button" class="achat-btn suppr" data-suppr aria-label="Supprimer « ${nom} »" title="Supprimer">${icone("i-trash")}</button>
+      <button type="button" class="achat-btn valider" data-valider aria-pressed="${fait}" aria-label="Valider « ${nom} »" title="${fait ? cfg.remettre : "Valider"}">${icone("i-valide")}</button>
     </li>`;
-  }).join("");
-  $("#achats-vide").hidden = liste.length > 0;
-  const total = reste.reduce((t, a) => t + Number(a.prix || 0), 0);
-  $("#achats-total").hidden = !total;
-  $("#achats-total strong").textContent = mad(total);
-}
+    }).join("");
+    $(`#${cle}-vide`).hidden = liste.length > 0;
+    cfg.pied?.(reste);
+  }
 
-(() => {
-  const app = $("#app"), volet = $("#achats"), onglet = $("#achats-onglet"), voile = $("#achats-voile"), form = $("#form-achat");
-  const fond = [$(".rail"), $(".colonne"), $("#nav-bas"), onglet];
+  // ---- Ouverture, fermeture et glissement du volet ----
+  const fond = [$(".rail"), $(".colonne"), $("#nav-bas"), ...$$(".achats-onglet")];
+  const cote = cfg.gauche ? -1 : 1; // sens dans lequel le volet se cache
+  const glisse = (oui) => [volet, voile].forEach((el) => el.classList.toggle("glisse", oui));
 
   function basculer(ouvrir) {
-    const change = ouvrir !== achats.ouvert;
-    achats.ouvert = ouvrir;
+    const change = ouvrir !== l.ouvert;
+    l.ouvert = ouvrir;
     volet.style.transform = voile.style.opacity = "";
-    app.classList.remove("achats-glisse");
-    app.classList.toggle("achats-ouvert", ouvrir);
+    glisse(false);
+    [volet, voile].forEach((el) => el.classList.toggle("ouvert", ouvrir));
+    app.classList.toggle("volet-ouvert", ouvrir);
     if (!change) return;
     fond.forEach((el) => { el.inert = ouvrir; });
     if (ouvrir) {
       // Le bouton Retour du téléphone ferme le volet
-      if (!history.state?.achats) history.pushState({ achats: true }, "");
-      actualiserAchats();
+      if (history.state?.volet !== cle) history.pushState({ volet: cle }, "");
+      actualiser();
       volet.focus({ preventScroll: true });
     } else {
       if (volet.contains(document.activeElement)) document.activeElement.blur();
-      if (history.state?.achats) history.back();
+      if (history.state?.volet === cle) history.back();
       onglet.focus({ preventScroll: true });
     }
   }
-  addEventListener("popstate", () => { if (achats.ouvert && !history.state?.achats) basculer(false); });
-  addEventListener("keydown", (e) => { if (e.key === "Escape" && achats.ouvert) basculer(false); });
+  addEventListener("popstate", () => { if (l.ouvert && history.state?.volet !== cle) basculer(false); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && l.ouvert) basculer(false); });
 
-  // Le volet suit le doigt : vers la gauche il sort, vers la droite il se cache
+  // Le volet suit le doigt : vers le centre de l'écran il sort, vers son bord il se cache
   let geste = null, vientDeGlisser = false;
   const debut = (e) => {
     vientDeGlisser = false;
@@ -3524,13 +3526,13 @@ function rendreAchats() {
       if (Math.abs(dx) < 8) return;
       geste.actif = true;
       e.currentTarget.setPointerCapture(geste.id);
-      app.classList.add("achats-glisse");
+      glisse(true);
     }
-    geste.dx = dx;
-    const l = volet.offsetWidth;
-    const cache = Math.min(l, Math.max(0, (achats.ouvert ? 0 : l) + dx));
-    volet.style.transform = `translateX(${cache}px)`;
-    voile.style.opacity = String(1 - cache / l);
+    geste.dx = dx * cote;
+    const largeur = volet.offsetWidth;
+    const cache = Math.min(largeur, Math.max(0, (l.ouvert ? 0 : largeur) + geste.dx));
+    volet.style.transform = `translateX(${cache * cote}px)`;
+    voile.style.opacity = String(1 - cache / largeur);
   };
   const fin = (e) => {
     if (!geste || e.pointerId !== geste.id) return;
@@ -3538,9 +3540,9 @@ function rendreAchats() {
     geste = null;
     if (!actif) return;
     vientDeGlisser = true;
-    const sens = achats.ouvert ? dx : -dx;
+    const sens = l.ouvert ? dx : -dx;
     const assez = sens > volet.offsetWidth * 0.3 || (sens > 30 && sens / (e.timeStamp - t) > 0.4);
-    basculer(e.type === "pointerup" && assez ? !achats.ouvert : achats.ouvert);
+    basculer(e.type === "pointerup" && assez ? !l.ouvert : l.ouvert);
   };
   [onglet, volet].forEach((el) => {
     el.addEventListener("pointerdown", debut);
@@ -3551,28 +3553,66 @@ function rendreAchats() {
     el.addEventListener("click", (e) => { if (vientDeGlisser) { vientDeGlisser = false; e.stopPropagation(); e.preventDefault(); } }, true);
   });
   onglet.addEventListener("click", () => basculer(true));
+  if (cfg.gauche && estIOS) {
+    // iPhone : glisser depuis le bord gauche veut dire « Retour ». On garde le geste pour la languette ;
+    // le navigateur n'envoie alors plus de « click », l'appui simple est donc traité ici.
+    onglet.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+    onglet.addEventListener("touchend", () => { if (!vientDeGlisser && !l.ouvert) basculer(true); });
+  }
   voile.addEventListener("click", () => basculer(false));
-  $("#achats-fermer").addEventListener("click", () => basculer(false));
-  $("#achats-liste").addEventListener("click", (e) => {
-    const id = e.target.closest("[data-achat]")?.dataset.achat;
-    if (e.target.closest("[data-achat-suppr]")) supprimerAchat(id);
-    else if (e.target.closest("[data-achat-valider]")) {
+  $(`#${cle}-fermer`).addEventListener("click", () => basculer(false));
+  ul.addEventListener("click", (e) => {
+    const id = e.target.closest("[data-ligne]")?.dataset.ligne;
+    if (e.target.closest("[data-suppr]")) supprimer(id);
+    else if (e.target.closest("[data-valider]")) {
       basculerValide(id);
-      $(`[data-achat="${id}"] [data-achat-valider]`)?.focus({ preventScroll: true });
+      $(`[data-ligne="${id}"] [data-valider]`, ul)?.focus({ preventScroll: true });
     }
   });
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
-    const msg = $(".msg", form), texte = form.texte.value.trim(), brut = form.prix.value.trim();
-    const prix = brut ? lireMontant(brut) : null;
-    msg.textContent = !texte ? "Écrivez ce qu'il faut acheter." : Number.isNaN(prix) ? "Prix invalide." : "";
-    if (msg.textContent) { (texte ? form.prix : form.texte).focus(); return; }
-    ajouterAchat({ texte, quantite: form.quantite.value.trim() || null, prix });
+    const { champs, erreur: msg, champ } = cfg.lire(form);
+    $(".msg", form).textContent = msg || "";
+    if (msg) { champ.focus(); return; }
+    ajouter(champs);
     form.reset();
     form.texte.focus();
   });
-})();
+
+  return { ouvrirLocale, actualiser, rendre };
+}
+
+const LISTES = [
+  creerListe({
+    cle: "achats", titre: "À acheter", nom: "article", valides: "Achetés", remettre: "Remettre à acheter", supprime: "supprimé",
+    colonnes: "id,projet_id,texte,quantite,prix,created_by,created_at,valide_le",
+    details: (a) => [a.quantite && esc(a.quantite), a.prix != null && `<span class="num">≈ ${mad(a.prix)}</span>`],
+    lire: (form) => {
+      const texte = form.texte.value.trim(), brut = form.prix.value.trim();
+      const prix = brut ? lireMontant(brut) : null;
+      if (!texte) return { erreur: "Écrivez ce qu'il faut acheter.", champ: form.texte };
+      if (Number.isNaN(prix)) return { erreur: "Prix invalide.", champ: form.prix };
+      return { champs: { texte, quantite: form.quantite.value.trim() || null, prix } };
+    },
+    pied: (reste) => {
+      const total = reste.reduce((t, a) => t + Number(a.prix || 0), 0);
+      $("#achats-total").hidden = !total;
+      $("#achats-total strong").textContent = mad(total);
+    },
+  }),
+  creerListe({
+    cle: "taches", gauche: true, titre: "À faire", nom: "tâche", valides: "Faites", remettre: "Remettre à faire", supprime: "supprimée",
+    colonnes: "id,projet_id,texte,created_by,created_at,valide_le",
+    lire: (form) => {
+      const texte = form.texte.value.trim();
+      return texte ? { champs: { texte } } : { erreur: "Écrivez ce qu'il faut faire.", champ: form.texte };
+    },
+  }),
+];
+const rendreListes = () => LISTES.forEach((x) => x.rendre());
+const actualiserListes = () => LISTES.forEach((x) => x.actualiser());
+const ouvrirListesLocales = () => Promise.all(LISTES.map((x) => x.ouvrirLocale()));
 
 // ============ Mise à jour (applications Android et iPhone) ============
 async function verifierMiseAJour() {
@@ -3603,7 +3643,7 @@ function afficherMiseAJour(version) {
 }
 verifierMiseAJour();
 setInterval(verifierMiseAJour, 5 * 60 * 1000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { verifierMiseAJour(); actualiserAchats(); } });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { verifierMiseAJour(); actualiserListes(); } });
 
 if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch((e) => console.warn(e));
 
