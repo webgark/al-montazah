@@ -741,3 +741,18 @@ html.ios .visionneuse .btn-icone{top:calc(12px + env(safe-area-inset-top))}
 html.ios input[type=date],html.ios input[type=datetime-local]{-webkit-appearance:none;appearance:none}
 html.ios input::-webkit-date-and-time-value{text-align:left}
 html.ios .periode input.vide::-webkit-date-and-time-value{color:transparent}
+
+/* Portefeuille partagé */
+.op-par{font-weight:700;color:var(--texte)}
+.pf-partager{display:flex;align-items:center;justify-content:center;gap:.5rem;width:auto;min-height:44px;margin:.2rem 4.4rem .9rem 1.2rem;padding:.4rem .8rem;border:none;border-radius:12px;background:rgba(255,255,255,.18);color:#fff;font:inherit;font-size:.88rem;font-weight:700;cursor:pointer}
+.pf-partager .ic{width:18px;height:18px}
+.part-liste{display:grid;gap:.5rem}
+.part-membre{display:flex;align-items:center;gap:.75rem;min-height:60px;padding:.55rem .8rem;border:1.5px solid var(--ligne);border-radius:14px;background:var(--surface);cursor:pointer}
+.part-membre:has(input:checked){border-color:var(--primaire);background:var(--primaire-f)}
+.part-membre .av{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:800;background:var(--surface-2);color:var(--texte)}
+.part-txt{flex:1;min-width:0}
+.part-txt strong,.part-txt small{display:block;overflow:hidden;text-overflow:ellipsis}
+.part-txt small{color:var(--doux);font-size:.8rem}
+.part-membre input{flex:none;width:24px;height:24px;min-height:24px;accent-color:var(--primaire)}
+.pf-ajout .champ{flex:1 1 100%!important}
+.pf-ajout .btn{flex:1}
